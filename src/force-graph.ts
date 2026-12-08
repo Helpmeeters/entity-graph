@@ -18,7 +18,14 @@ import {
   matchesNodeSearch,
   snapshotPositions,
 } from "./graph";
-import { COLORS, EDGE_COLORS } from "./icons";
+import {
+  buildIconTransform,
+  COLORS,
+  EDGE_COLORS,
+  getCachedHaIcon,
+  getNodeIconData,
+  resolveHaIcon,
+} from "./icons";
 import { buildTooltipHtml } from "./tooltip";
 import type {
   FilteredGraphData,
@@ -178,19 +185,30 @@ export function mountForceGraph({
     .attr("stroke-opacity", (d) => (d.active ? 0.9 : 0.45));
 
   // Icon-only node circles (or circle-packed member circles for bundled entity nodes)
-  nodeSel
-    .filter((d) => !d.isBundle)
+  const nonBundleNodes = nodeSel.filter((d) => !d.isBundle);
+  const nodeIconPaths = nonBundleNodes
     .append("path")
-    .attr("d", (d) => d.iconPath)
+    .attr("class", "node-icon-path")
+    .attr("d", (d) => getNodeIconData(d).path)
     .attr("fill", "#ffffff")
     .attr("fill-opacity", (d) => (d.active ? 0.98 : 0.78))
     .attr("pointer-events", "none")
     .attr("transform", (d) => {
       const r = d.radius * scaleFactor;
-      const iconSize = r * 1.18;
-      const s = iconSize / 24;
-      const off = -iconSize / 2;
-      return `translate(${off},${off}) scale(${s})`;
+      return buildIconTransform(r * 1.18, getNodeIconData(d).viewBox);
+    });
+
+  nonBundleNodes
+    .filter((d) => Boolean(getNodeIconData(d).secondaryPath))
+    .append("path")
+    .attr("class", "node-icon-secondary")
+    .attr("d", (d) => getNodeIconData(d).secondaryPath || "")
+    .attr("fill", "#ffffff")
+    .attr("fill-opacity", (d) => (d.active ? 0.49 : 0.39))
+    .attr("pointer-events", "none")
+    .attr("transform", (d) => {
+      const r = d.radius * scaleFactor;
+      return buildIconTransform(r * 1.18, getNodeIconData(d).viewBox);
     });
 
   const bundleGroups = nodeSel.filter((d) => Boolean(d.isBundle && Array.isArray(d._packedChildren)));
@@ -237,6 +255,52 @@ export function mountForceGraph({
   };
   let searchQuery = "";
   let hoveredId: string | null = null;
+  let disposed = false;
+
+  // Asynchronously resolve selected Home Assistant icons (e.g. floor & area icons)
+  // via HA's <ha-icon> element and update the rendered SVG <path> in place.
+  const iconsToResolve = new Set<string>();
+  for (const n of nodes) {
+    if (!n.isBundle && n.icon && getCachedHaIcon(n.icon) === undefined) {
+      iconsToResolve.add(n.icon);
+    }
+  }
+  for (const iconName of iconsToResolve) {
+    void resolveHaIcon(iconName).then((resolved) => {
+      if (disposed || !resolved) return;
+      nodeIconPaths
+        .filter((d) => d.icon === iconName)
+        .attr("d", resolved.path)
+        .attr("transform", (d) => {
+          const r = d.radius * scaleFactor;
+          return buildIconTransform(r * 1.18, resolved.viewBox);
+        });
+      if (resolved.secondaryPath) {
+        const secondaryPath = resolved.secondaryPath;
+        nonBundleNodes
+          .filter((d) => d.icon === iconName)
+          .each(function (d) {
+            const gNode = select(this);
+            if (!gNode.select("path.node-icon-secondary").empty()) return;
+            const r = d.radius * scaleFactor;
+            gNode
+              .append("path")
+              .attr("class", "node-icon-secondary")
+              .attr("d", secondaryPath)
+              .attr("fill", "#ffffff")
+              .attr("fill-opacity", d.active ? 0.49 : 0.39)
+              .attr("pointer-events", "none")
+              .attr("transform", buildIconTransform(r * 1.18, resolved.viewBox));
+          });
+      }
+      if (hoveredId && tooltipEl && tooltipEl.classList.contains("visible")) {
+        const hoveredNode = nodeById.get(hoveredId);
+        if (hoveredNode && hoveredNode.icon === iconName) {
+          tooltipEl.innerHTML = buildTooltipHtml(hoveredNode, isFullscreen ? 14 : 8, false);
+        }
+      }
+    });
+  }
 
   function applyVisibility(): void {
     const q = searchQuery.trim().toLowerCase();
@@ -519,6 +583,7 @@ export function mountForceGraph({
 
   return {
     stop: () => {
+      disposed = true;
       if (saveAfterDragTimer) {
         clearTimeout(saveAfterDragTimer);
         saveAfterDragTimer = null;

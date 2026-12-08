@@ -19,7 +19,7 @@ import { formatFloorLabel, getFloorLayoutKey, normalizeFloorFilters } from "../s
 import { buildTooltipHtml } from "../src/tooltip";
 import type { BaseGraphData, BaseGraphNode, EdgeRel, GraphEdge } from "../src/types";
 
-function makeFloor(id: string, name: string): BaseGraphNode {
+function makeFloor(id: string, name: string, opts: Partial<BaseGraphNode> = {}): BaseGraphNode {
   return {
     id: `floor:${id}`,
     rawId: id,
@@ -31,10 +31,16 @@ function makeFloor(id: string, name: string): BaseGraphNode {
     radius: 22,
     active: true,
     isSecondaryJunk: false,
+    ...opts,
   };
 }
 
-function makeArea(id: string, name: string, floor: string | null): BaseGraphNode {
+function makeArea(
+  id: string,
+  name: string,
+  floor: string | null,
+  opts: Partial<BaseGraphNode> = {},
+): BaseGraphNode {
   return {
     id: `area:${id}`,
     rawId: id,
@@ -46,6 +52,7 @@ function makeArea(id: string, name: string, floor: string | null): BaseGraphNode
     radius: 16,
     active: true,
     isSecondaryJunk: false,
+    ...opts,
   };
 }
 
@@ -398,6 +405,28 @@ describe("buildFilteredGraph", () => {
     assert.equal(res.counts.area, 1);
     assert.equal(res.counts.entity, 1);
     assert.equal(res.counts.edges, 1);
+  });
+
+  it("preserves selected HA icon on floor and area nodes", () => {
+    const base = makeBaseData(
+      [
+        makeFloor("main", "Main", { icon: "mdi:home-floor-1" }),
+        makeFloor("up", "Upstairs", { icon: null }),
+        makeArea("living", "Living Room", "Main", { icon: "mdi:sofa" }),
+        makeArea("loft", "Loft", "Upstairs", { icon: null }),
+      ],
+      [
+        { source: "area:living", target: "floor:main", rel: "floor_area" },
+        { source: "area:loft", target: "floor:up", rel: "floor_area" },
+      ],
+      ["Main", "Upstairs"],
+    );
+
+    const res = buildFilteredGraph(base);
+    assert.equal(res.nodes.find((n) => n.id === "floor:main")?.icon, "mdi:home-floor-1");
+    assert.equal(res.nodes.find((n) => n.id === "floor:up")?.icon, null);
+    assert.equal(res.nodes.find((n) => n.id === "area:living")?.icon, "mdi:sofa");
+    assert.equal(res.nodes.find((n) => n.id === "area:loft")?.icon, null);
   });
 });
 

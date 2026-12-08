@@ -1,5 +1,5 @@
 import { isKioskSatelliteDevice, isPrimaryDeviceEntity, isSecondaryJunkEntity } from "./classify";
-import { ICONS, pickAreaIcon, pickEntityIcon } from "./icons";
+import { ICONS, normalizeHaIcon, pickAreaIcon, pickEntityIcon } from "./icons";
 import type {
   BaseGraphData,
   BaseGraphNode,
@@ -128,13 +128,15 @@ export async function fetchBaseGraphData(
   for (const f of floors || []) {
     const id = `floor:${f.floor_id}`;
     const name = f.name || f.floor_id;
+    const icon = normalizeHaIcon(f.icon);
     nodesMap.set(id, {
       id,
       rawId: f.floor_id,
       kind: "floor",
       name,
+      icon,
       iconPath: ICONS.floor,
-      mdiIcon: f.icon || "mdi:layers",
+      mdiIcon: icon || "mdi:layers",
       floorId: f.floor_id,
       floor: name,
       radius: 22,
@@ -145,13 +147,15 @@ export async function fetchBaseGraphData(
 
   for (const a of areas || []) {
     const id = `area:${a.area_id}`;
+    const icon = normalizeHaIcon(a.icon);
     nodesMap.set(id, {
       id,
       rawId: a.area_id,
       kind: "area",
       name: a.name || a.area_id,
-      iconPath: pickAreaIcon(a.icon),
-      mdiIcon: a.icon || "mdi:home-outline",
+      icon,
+      iconPath: pickAreaIcon(icon),
+      mdiIcon: icon || "mdi:home-outline",
       floorId: a.floor_id || null,
       floor: a.floor_id ? floorMap.get(a.floor_id) || a.floor_id : null,
       radius: 16,

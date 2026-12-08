@@ -100,6 +100,7 @@ export interface BaseGraphNode {
   rawId: string;
   kind: NodeKind;
   name: string;
+  icon?: string | null;
   iconPath: string;
   radius: number;
   active: boolean;

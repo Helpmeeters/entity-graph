@@ -257,6 +257,170 @@ function escapeHtml(str) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
 }
+const DEFAULT_ICON_VIEWBOX = "0 0 24 24";
+const HA_ICON_RESOLVER_CONTAINER_ID = "__entity_graph_ha_icon_resolver";
+const haIconCache = new Map();
+const haIconInFlight = new Map();
+function normalizeHaIcon(icon) {
+    if (typeof icon !== "string")
+        return null;
+    const trimmed = icon.trim();
+    return trimmed.length > 0 ? trimmed : null;
+}
+function parseViewBox(viewBox) {
+    if (typeof viewBox === "string") {
+        const parts = viewBox
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+        if (parts.length === 4 &&
+            parts.every((n) => Number.isFinite(n)) &&
+            parts[2] > 0 &&
+            parts[3] > 0) {
+            return { minX: parts[0], minY: parts[1], width: parts[2], height: parts[3] };
+        }
+    }
+    return { minX: 0, minY: 0, width: 24, height: 24 };
+}
+function buildIconTransform(iconSize, viewBox) {
+    const vb = parseViewBox(viewBox);
+    const maxDim = Math.max(vb.width, vb.height) || 24;
+    const s = iconSize / maxDim;
+    const tx = -(vb.minX + vb.width / 2) * s;
+    const ty = -(vb.minY + vb.height / 2) * s;
+    return `translate(${tx},${ty}) scale(${s})`;
+}
+function getCachedHaIcon(icon) {
+    const key = normalizeHaIcon(icon);
+    if (!key)
+        return null;
+    return haIconCache.get(key);
+}
+function getNodeIconData(node) {
+    const cached = getCachedHaIcon(node.icon);
+    if (cached && cached.path) {
+        return cached;
+    }
+    return { path: node.iconPath, viewBox: DEFAULT_ICON_VIEWBOX };
+}
+function getResolverContainer() {
+    if (typeof document === "undefined")
+        return null;
+    let container = document.getElementById(HA_ICON_RESOLVER_CONTAINER_ID);
+    if (!container) {
+        const host = document.body || document.documentElement;
+        if (!host)
+            return null;
+        container = document.createElement("div");
+        container.id = HA_ICON_RESOLVER_CONTAINER_ID;
+        container.setAttribute("aria-hidden", "true");
+        container.style.position = "fixed";
+        container.style.left = "-9999px";
+        container.style.top = "-9999px";
+        container.style.width = "0";
+        container.style.height = "0";
+        container.style.overflow = "hidden";
+        container.style.pointerEvents = "none";
+        container.style.visibility = "hidden";
+        host.appendChild(container);
+    }
+    return container;
+}
+function extractHaIconFromElement(el) {
+    const svgIcon = el.shadowRoot?.querySelector("ha-svg-icon");
+    const svgEl = svgIcon?.shadowRoot?.querySelector("svg");
+    const svgPaths = svgEl ? Array.from(svgEl.querySelectorAll("path")) : [];
+    const path = (typeof el._path === "string" && el._path.trim()) ||
+        (typeof svgIcon?.path === "string" && svgIcon.path.trim()) ||
+        (svgPaths[0]?.getAttribute("d")?.trim() ?? "");
+    if (!path)
+        return null;
+    const secondaryPath = (typeof el._secondaryPath === "string" && el._secondaryPath.trim()) ||
+        (typeof svgIcon?.secondaryPath === "string" && svgIcon.secondaryPath.trim()) ||
+        (svgPaths[1]?.getAttribute("d")?.trim() ?? "") ||
+        null;
+    const viewBox = (typeof el._viewBox === "string" && el._viewBox.trim()) ||
+        (typeof svgIcon?.viewBox === "string" && svgIcon.viewBox.trim()) ||
+        (svgEl?.getAttribute("viewBox")?.trim() ?? "") ||
+        DEFAULT_ICON_VIEWBOX;
+    return { path, secondaryPath, viewBox };
+}
+function sleep$1(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function resolveHaIcon(icon, timeoutMs = 2500) {
+    const key = normalizeHaIcon(icon);
+    if (!key)
+        return null;
+    if (haIconCache.has(key)) {
+        return haIconCache.get(key) ?? null;
+    }
+    const existing = haIconInFlight.get(key);
+    if (existing) {
+        return existing;
+    }
+    if (typeof document === "undefined" || typeof customElements === "undefined") {
+        return null;
+    }
+    const task = (async () => {
+        const deadline = Date.now() + Math.max(timeoutMs, 50);
+        if (!customElements.get("ha-icon")) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0)
+                return null;
+            await Promise.race([
+                customElements.whenDefined("ha-icon").catch(() => undefined),
+                sleep$1(remaining),
+            ]);
+            if (!customElements.get("ha-icon")) {
+                return null;
+            }
+        }
+        const container = getResolverContainer();
+        if (!container)
+            return null;
+        const el = document.createElement("ha-icon");
+        el.setAttribute("icon", key);
+        el.icon = key;
+        container.appendChild(el);
+        try {
+            let resolved = extractHaIconFromElement(el);
+            if (resolved)
+                return resolved;
+            if (el.updateComplete && typeof el.updateComplete.then === "function") {
+                const remaining = deadline - Date.now();
+                if (remaining > 0) {
+                    await Promise.race([el.updateComplete.catch(() => undefined), sleep$1(remaining)]);
+                }
+                resolved = extractHaIconFromElement(el);
+                if (resolved)
+                    return resolved;
+            }
+            while (Date.now() < deadline) {
+                await sleep$1(30);
+                resolved = extractHaIconFromElement(el);
+                if (resolved)
+                    return resolved;
+            }
+            return null;
+        }
+        finally {
+            el.remove();
+        }
+    })()
+        .then((res) => {
+        haIconCache.set(key, res);
+        haIconInFlight.delete(key);
+        return res;
+    })
+        .catch(() => {
+        haIconCache.set(key, null);
+        haIconInFlight.delete(key);
+        return null;
+    });
+    haIconInFlight.set(key, task);
+    return task;
+}
 
 const EDITOR_TAG = "entity-graph-card-editor";
 class EntityGraphCardEditor extends HTMLElement {
@@ -6500,12 +6664,16 @@ function buildTooltipHtml(node, maxConns = 12, interactive = false) {
       <div class="tt-conns">${viaRows}${extraVia > 0 ? `<div class="tt-more">+${extraVia} more</div>` : ""}</div>
     `;
     }
+    const iconData = getNodeIconData(node);
+    const iconSvgHtml = `<svg viewBox="${escapeHtml(iconData.viewBox)}"><path d="${escapeHtml(iconData.path)}" fill="#fff"/>${iconData.secondaryPath
+        ? `<path d="${escapeHtml(iconData.secondaryPath)}" fill="#fff" fill-opacity="0.5"/>`
+        : ""}</svg>`;
     return `
     <div class="tt-head">
       <div class="tt-icon" style="background:${c.fill}">
         ${node.isBundle
         ? `<span style="color:#fff;font-weight:700;font-size:11px">${node.bundleCount}x</span>`
-        : `<svg viewBox="0 0 24 24"><path d="${node.iconPath}" fill="#fff"/></svg>`}
+        : iconSvgHtml}
       </div>
       <div class="tt-titles">
         <div class="tt-name">${escapeHtml(node.name)}</div>
@@ -6677,19 +6845,29 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
         .attr("stroke-width", (d) => d.kind === "floor" ? 2.4 : d.kind === "area" ? 1.8 : d.active ? 1.4 : 0.9)
         .attr("stroke-opacity", (d) => (d.active ? 0.9 : 0.45));
     // Icon-only node circles (or circle-packed member circles for bundled entity nodes)
-    nodeSel
-        .filter((d) => !d.isBundle)
+    const nonBundleNodes = nodeSel.filter((d) => !d.isBundle);
+    const nodeIconPaths = nonBundleNodes
         .append("path")
-        .attr("d", (d) => d.iconPath)
+        .attr("class", "node-icon-path")
+        .attr("d", (d) => getNodeIconData(d).path)
         .attr("fill", "#ffffff")
         .attr("fill-opacity", (d) => (d.active ? 0.98 : 0.78))
         .attr("pointer-events", "none")
         .attr("transform", (d) => {
         const r = d.radius * scaleFactor;
-        const iconSize = r * 1.18;
-        const s = iconSize / 24;
-        const off = -iconSize / 2;
-        return `translate(${off},${off}) scale(${s})`;
+        return buildIconTransform(r * 1.18, getNodeIconData(d).viewBox);
+    });
+    nonBundleNodes
+        .filter((d) => Boolean(getNodeIconData(d).secondaryPath))
+        .append("path")
+        .attr("class", "node-icon-secondary")
+        .attr("d", (d) => getNodeIconData(d).secondaryPath || "")
+        .attr("fill", "#ffffff")
+        .attr("fill-opacity", (d) => (d.active ? 0.49 : 0.39))
+        .attr("pointer-events", "none")
+        .attr("transform", (d) => {
+        const r = d.radius * scaleFactor;
+        return buildIconTransform(r * 1.18, getNodeIconData(d).viewBox);
     });
     const bundleGroups = nodeSel.filter((d) => Boolean(d.isBundle && Array.isArray(d._packedChildren)));
     const childSel = bundleGroups
@@ -6731,6 +6909,53 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
     };
     let searchQuery = "";
     let hoveredId = null;
+    let disposed = false;
+    // Asynchronously resolve selected Home Assistant icons (e.g. floor & area icons)
+    // via HA's <ha-icon> element and update the rendered SVG <path> in place.
+    const iconsToResolve = new Set();
+    for (const n of nodes) {
+        if (!n.isBundle && n.icon && getCachedHaIcon(n.icon) === undefined) {
+            iconsToResolve.add(n.icon);
+        }
+    }
+    for (const iconName of iconsToResolve) {
+        void resolveHaIcon(iconName).then((resolved) => {
+            if (disposed || !resolved)
+                return;
+            nodeIconPaths
+                .filter((d) => d.icon === iconName)
+                .attr("d", resolved.path)
+                .attr("transform", (d) => {
+                const r = d.radius * scaleFactor;
+                return buildIconTransform(r * 1.18, resolved.viewBox);
+            });
+            if (resolved.secondaryPath) {
+                const secondaryPath = resolved.secondaryPath;
+                nonBundleNodes
+                    .filter((d) => d.icon === iconName)
+                    .each(function (d) {
+                    const gNode = select(this);
+                    if (!gNode.select("path.node-icon-secondary").empty())
+                        return;
+                    const r = d.radius * scaleFactor;
+                    gNode
+                        .append("path")
+                        .attr("class", "node-icon-secondary")
+                        .attr("d", secondaryPath)
+                        .attr("fill", "#ffffff")
+                        .attr("fill-opacity", d.active ? 0.49 : 0.39)
+                        .attr("pointer-events", "none")
+                        .attr("transform", buildIconTransform(r * 1.18, resolved.viewBox));
+                });
+            }
+            if (hoveredId && tooltipEl && tooltipEl.classList.contains("visible")) {
+                const hoveredNode = nodeById.get(hoveredId);
+                if (hoveredNode && hoveredNode.icon === iconName) {
+                    tooltipEl.innerHTML = buildTooltipHtml(hoveredNode, isFullscreen ? 14 : 8, false);
+                }
+            }
+        });
+    }
     function applyVisibility() {
         const q = searchQuery.trim().toLowerCase();
         const visibleIds = new Set();
@@ -7003,6 +7228,7 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
     }
     return {
         stop: () => {
+            disposed = true;
             if (saveAfterDragTimer) {
                 clearTimeout(saveAfterDragTimer);
                 saveAfterDragTimer = null;
@@ -7246,13 +7472,15 @@ async function fetchBaseGraphData(hass, forceRefresh = false) {
     for (const f of floors || []) {
         const id = `floor:${f.floor_id}`;
         const name = f.name || f.floor_id;
+        const icon = normalizeHaIcon(f.icon);
         nodesMap.set(id, {
             id,
             rawId: f.floor_id,
             kind: "floor",
             name,
+            icon,
             iconPath: ICONS.floor,
-            mdiIcon: f.icon || "mdi:layers",
+            mdiIcon: icon || "mdi:layers",
             floorId: f.floor_id,
             floor: name,
             radius: 22,
@@ -7262,13 +7490,15 @@ async function fetchBaseGraphData(hass, forceRefresh = false) {
     }
     for (const a of areas || []) {
         const id = `area:${a.area_id}`;
+        const icon = normalizeHaIcon(a.icon);
         nodesMap.set(id, {
             id,
             rawId: a.area_id,
             kind: "area",
             name: a.name || a.area_id,
-            iconPath: pickAreaIcon(a.icon),
-            mdiIcon: a.icon || "mdi:home-outline",
+            icon,
+            iconPath: pickAreaIcon(icon),
+            mdiIcon: icon || "mdi:home-outline",
             floorId: a.floor_id || null,
             floor: a.floor_id ? floorMap.get(a.floor_id) || a.floor_id : null,
             radius: 16,
@@ -7417,6 +7647,7 @@ class EntityGraphFullscreen extends HTMLElement {
         this._floorFilters = [];
         this._floorOptions = [];
         this._floorMenuOpen = false;
+        this._pinnedNodeId = null;
         this.attachShadow({ mode: "open" });
         this._onKeyDown = (e) => {
             if (e.key === "Escape") {
@@ -7876,6 +8107,7 @@ class EntityGraphFullscreen extends HTMLElement {
         const el = this.shadowRoot?.getElementById("pinned");
         if (!el)
             return;
+        this._pinnedNodeId = node.id;
         el.innerHTML = `
       <div class="pinned-bar"><span>Selected Node</span><button class="pinned-close" id="p-close">✕</button></div>
       ${buildTooltipHtml(node, 100, true)}
@@ -7894,8 +8126,16 @@ class EntityGraphFullscreen extends HTMLElement {
                 }
             });
         });
+        if (node.icon && getCachedHaIcon(node.icon) === undefined) {
+            void resolveHaIcon(node.icon).then((resolved) => {
+                if (resolved && this._pinnedNodeId === node.id) {
+                    this._showPinned(node);
+                }
+            });
+        }
     }
     _hidePinned() {
+        this._pinnedNodeId = null;
         const el = this.shadowRoot?.getElementById("pinned");
         if (el)
             el.classList.remove("open");

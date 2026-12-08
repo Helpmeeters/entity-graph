@@ -1,4 +1,4 @@
-import { COLORS, escapeHtml, relativeTime } from "./icons";
+import { COLORS, escapeHtml, getNodeIconData, relativeTime } from "./icons";
 import type { GraphNode } from "./types";
 
 export function buildTooltipHtml(
@@ -110,13 +110,20 @@ export function buildTooltipHtml(
     `;
   }
 
+  const iconData = getNodeIconData(node);
+  const iconSvgHtml = `<svg viewBox="${escapeHtml(iconData.viewBox)}"><path d="${escapeHtml(iconData.path)}" fill="#fff"/>${
+    iconData.secondaryPath
+      ? `<path d="${escapeHtml(iconData.secondaryPath)}" fill="#fff" fill-opacity="0.5"/>`
+      : ""
+  }</svg>`;
+
   return `
     <div class="tt-head">
       <div class="tt-icon" style="background:${c.fill}">
         ${
           node.isBundle
             ? `<span style="color:#fff;font-weight:700;font-size:11px">${node.bundleCount}x</span>`
-            : `<svg viewBox="0 0 24 24"><path d="${node.iconPath}" fill="#fff"/></svg>`
+            : iconSvgHtml
         }
       </div>
       <div class="tt-titles">

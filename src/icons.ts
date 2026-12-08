@@ -213,3 +213,227 @@ export function escapeHtml(str: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+export const DEFAULT_ICON_VIEWBOX = "0 0 24 24";
+
+export interface ResolvedHaIcon {
+  path: string;
+  secondaryPath?: string | null;
+  viewBox: string;
+}
+
+interface HaSvgIconElement extends HTMLElement {
+  path?: string;
+  secondaryPath?: string;
+  viewBox?: string;
+}
+
+interface HaIconElement extends HTMLElement {
+  icon?: string;
+  _path?: string;
+  _secondaryPath?: string;
+  _viewBox?: string;
+  updateComplete?: Promise<unknown>;
+}
+
+const HA_ICON_RESOLVER_CONTAINER_ID = "__entity_graph_ha_icon_resolver";
+const haIconCache = new Map<string, ResolvedHaIcon | null>();
+const haIconInFlight = new Map<string, Promise<ResolvedHaIcon | null>>();
+
+export function normalizeHaIcon(icon?: string | null): string | null {
+  if (typeof icon !== "string") return null;
+  const trimmed = icon.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function parseViewBox(viewBox?: string | null): {
+  minX: number;
+  minY: number;
+  width: number;
+  height: number;
+} {
+  if (typeof viewBox === "string") {
+    const parts = viewBox
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (
+      parts.length === 4 &&
+      parts.every((n) => Number.isFinite(n)) &&
+      parts[2] > 0 &&
+      parts[3] > 0
+    ) {
+      return { minX: parts[0], minY: parts[1], width: parts[2], height: parts[3] };
+    }
+  }
+  return { minX: 0, minY: 0, width: 24, height: 24 };
+}
+
+export function buildIconTransform(iconSize: number, viewBox?: string | null): string {
+  const vb = parseViewBox(viewBox);
+  const maxDim = Math.max(vb.width, vb.height) || 24;
+  const s = iconSize / maxDim;
+  const tx = -(vb.minX + vb.width / 2) * s;
+  const ty = -(vb.minY + vb.height / 2) * s;
+  return `translate(${tx},${ty}) scale(${s})`;
+}
+
+export function getCachedHaIcon(icon?: string | null): ResolvedHaIcon | null | undefined {
+  const key = normalizeHaIcon(icon);
+  if (!key) return null;
+  return haIconCache.get(key);
+}
+
+export function getNodeIconData(node: {
+  icon?: string | null;
+  iconPath: string;
+}): ResolvedHaIcon {
+  const cached = getCachedHaIcon(node.icon);
+  if (cached && cached.path) {
+    return cached;
+  }
+  return { path: node.iconPath, viewBox: DEFAULT_ICON_VIEWBOX };
+}
+
+export function resetHaIconCache(): void {
+  haIconCache.clear();
+  haIconInFlight.clear();
+  if (typeof document !== "undefined") {
+    document.getElementById(HA_ICON_RESOLVER_CONTAINER_ID)?.remove();
+  }
+}
+
+function getResolverContainer(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  let container = document.getElementById(HA_ICON_RESOLVER_CONTAINER_ID);
+  if (!container) {
+    const host = document.body || document.documentElement;
+    if (!host) return null;
+    container = document.createElement("div");
+    container.id = HA_ICON_RESOLVER_CONTAINER_ID;
+    container.setAttribute("aria-hidden", "true");
+    container.style.position = "fixed";
+    container.style.left = "-9999px";
+    container.style.top = "-9999px";
+    container.style.width = "0";
+    container.style.height = "0";
+    container.style.overflow = "hidden";
+    container.style.pointerEvents = "none";
+    container.style.visibility = "hidden";
+    host.appendChild(container);
+  }
+  return container;
+}
+
+function extractHaIconFromElement(el: HaIconElement): ResolvedHaIcon | null {
+  const svgIcon = el.shadowRoot?.querySelector("ha-svg-icon") as HaSvgIconElement | null | undefined;
+  const svgEl = svgIcon?.shadowRoot?.querySelector("svg");
+  const svgPaths = svgEl ? Array.from(svgEl.querySelectorAll("path")) : [];
+
+  const path =
+    (typeof el._path === "string" && el._path.trim()) ||
+    (typeof svgIcon?.path === "string" && svgIcon.path.trim()) ||
+    (svgPaths[0]?.getAttribute("d")?.trim() ?? "");
+
+  if (!path) return null;
+
+  const secondaryPath =
+    (typeof el._secondaryPath === "string" && el._secondaryPath.trim()) ||
+    (typeof svgIcon?.secondaryPath === "string" && svgIcon.secondaryPath.trim()) ||
+    (svgPaths[1]?.getAttribute("d")?.trim() ?? "") ||
+    null;
+
+  const viewBox =
+    (typeof el._viewBox === "string" && el._viewBox.trim()) ||
+    (typeof svgIcon?.viewBox === "string" && svgIcon.viewBox.trim()) ||
+    (svgEl?.getAttribute("viewBox")?.trim() ?? "") ||
+    DEFAULT_ICON_VIEWBOX;
+
+  return { path, secondaryPath, viewBox };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function resolveHaIcon(
+  icon?: string | null,
+  timeoutMs = 2500,
+): Promise<ResolvedHaIcon | null> {
+  const key = normalizeHaIcon(icon);
+  if (!key) return null;
+
+  if (haIconCache.has(key)) {
+    return haIconCache.get(key) ?? null;
+  }
+
+  const existing = haIconInFlight.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  if (typeof document === "undefined" || typeof customElements === "undefined") {
+    return null;
+  }
+
+  const task = (async (): Promise<ResolvedHaIcon | null> => {
+    const deadline = Date.now() + Math.max(timeoutMs, 50);
+
+    if (!customElements.get("ha-icon")) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return null;
+      await Promise.race([
+        customElements.whenDefined("ha-icon").catch(() => undefined),
+        sleep(remaining),
+      ]);
+      if (!customElements.get("ha-icon")) {
+        return null;
+      }
+    }
+
+    const container = getResolverContainer();
+    if (!container) return null;
+
+    const el = document.createElement("ha-icon") as HaIconElement;
+    el.setAttribute("icon", key);
+    el.icon = key;
+    container.appendChild(el);
+
+    try {
+      let resolved = extractHaIconFromElement(el);
+      if (resolved) return resolved;
+
+      if (el.updateComplete && typeof el.updateComplete.then === "function") {
+        const remaining = deadline - Date.now();
+        if (remaining > 0) {
+          await Promise.race([el.updateComplete.catch(() => undefined), sleep(remaining)]);
+        }
+        resolved = extractHaIconFromElement(el);
+        if (resolved) return resolved;
+      }
+
+      while (Date.now() < deadline) {
+        await sleep(30);
+        resolved = extractHaIconFromElement(el);
+        if (resolved) return resolved;
+      }
+
+      return null;
+    } finally {
+      el.remove();
+    }
+  })()
+    .then((res) => {
+      haIconCache.set(key, res);
+      haIconInFlight.delete(key);
+      return res;
+    })
+    .catch(() => {
+      haIconCache.set(key, null);
+      haIconInFlight.delete(key);
+      return null;
+    });
+
+  haIconInFlight.set(key, task);
+  return task;
+}

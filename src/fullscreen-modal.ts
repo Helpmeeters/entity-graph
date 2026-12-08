@@ -1,7 +1,7 @@
 import { mountForceGraph } from "./force-graph";
 import { buildFilteredGraph } from "./graph";
 import { fetchBaseGraphData } from "./ha-data";
-import { COLORS, escapeHtml } from "./icons";
+import { COLORS, escapeHtml, getCachedHaIcon, resolveHaIcon } from "./icons";
 import {
   formatFloorLabel,
   getFloorLayoutKey,
@@ -48,6 +48,7 @@ export class EntityGraphFullscreen extends HTMLElement {
   private _floorFilters: string[] = [];
   private _floorOptions: string[] = [];
   private _floorMenuOpen = false;
+  private _pinnedNodeId: string | null = null;
   private _onKeyDown: (e: KeyboardEvent) => void;
 
   constructor() {
@@ -533,6 +534,7 @@ export class EntityGraphFullscreen extends HTMLElement {
   private _showPinned(node: GraphNode): void {
     const el = this.shadowRoot?.getElementById("pinned");
     if (!el) return;
+    this._pinnedNodeId = node.id;
     el.innerHTML = `
       <div class="pinned-bar"><span>Selected Node</span><button class="pinned-close" id="p-close">✕</button></div>
       ${buildTooltipHtml(node, 100, true)}
@@ -550,9 +552,17 @@ export class EntityGraphFullscreen extends HTMLElement {
         }
       });
     });
+    if (node.icon && getCachedHaIcon(node.icon) === undefined) {
+      void resolveHaIcon(node.icon).then((resolved) => {
+        if (resolved && this._pinnedNodeId === node.id) {
+          this._showPinned(node);
+        }
+      });
+    }
   }
 
   private _hidePinned(): void {
+    this._pinnedNodeId = null;
     const el = this.shadowRoot?.getElementById("pinned");
     if (el) el.classList.remove("open");
   }

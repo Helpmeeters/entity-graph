@@ -86,4 +86,44 @@ describe("fetchBaseGraphData", () => {
     assert.equal(edgeKeys.has("automation.evening->area:living:automation_area"), true);
     assert.equal(edgeKeys.has("light.living_lamp->light.all_living:group_member"), true);
   });
+
+  it("preserves selected HA icons from floor and area registries and normalizes null/empty icons", async () => {
+    const hass: Hass = {
+      states: {},
+      callWS: async <T = unknown>(msg: Record<string, unknown>) => {
+        switch (msg.type) {
+          case "config/floor_registry/list":
+            return [
+              { floor_id: "f1", name: "First Floor", icon: "mdi:home-floor-1" },
+              { floor_id: "f2", name: "Second Floor", icon: "  " },
+              { floor_id: "f3", name: "Basement", icon: null },
+              { floor_id: "f4", name: "Attic" },
+            ] as T;
+          case "config/area_registry/list":
+            return [
+              { area_id: "office", name: "Office", icon: " mdi:desk ", floor_id: "f1" },
+              { area_id: "hall", name: "Hallway", icon: "", floor_id: "f2" },
+              { area_id: "closet", name: "Closet", icon: null, floor_id: "f3" },
+              { area_id: "storage", name: "Storage", floor_id: "f4" },
+            ] as T;
+          case "config/device_registry/list":
+          case "config/entity_registry/list":
+          default:
+            return [] as T;
+        }
+      },
+    };
+
+    const data = await fetchBaseGraphData(hass, true);
+
+    assert.equal(data.nodesMap.get("floor:f1")?.icon, "mdi:home-floor-1");
+    assert.equal(data.nodesMap.get("floor:f2")?.icon, null);
+    assert.equal(data.nodesMap.get("floor:f3")?.icon, null);
+    assert.equal(data.nodesMap.get("floor:f4")?.icon, null);
+
+    assert.equal(data.nodesMap.get("area:office")?.icon, "mdi:desk");
+    assert.equal(data.nodesMap.get("area:hall")?.icon, null);
+    assert.equal(data.nodesMap.get("area:closet")?.icon, null);
+    assert.equal(data.nodesMap.get("area:storage")?.icon, null);
+  });
 });
