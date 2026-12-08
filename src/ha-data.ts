@@ -125,6 +125,24 @@ export async function fetchBaseGraphData(
     }
   }
 
+  for (const f of floors || []) {
+    const id = `floor:${f.floor_id}`;
+    const name = f.name || f.floor_id;
+    nodesMap.set(id, {
+      id,
+      rawId: f.floor_id,
+      kind: "floor",
+      name,
+      iconPath: ICONS.floor,
+      mdiIcon: f.icon || "mdi:layers",
+      floorId: f.floor_id,
+      floor: name,
+      radius: 22,
+      active: true,
+      isSecondaryJunk: false,
+    });
+  }
+
   for (const a of areas || []) {
     const id = `area:${a.area_id}`;
     nodesMap.set(id, {
@@ -231,6 +249,9 @@ export async function fetchBaseGraphData(
   }
 
   for (const node of nodesMap.values()) {
+    if (node.kind === "area" && node.floorId && nodesMap.has(`floor:${node.floorId}`)) {
+      addEdge(node.id, `floor:${node.floorId}`, "floor_area");
+    }
     if (node.kind === "entity" && node.areaId && areaMap.has(node.areaId)) {
       addEdge(node.id, `area:${node.areaId}`, "area_member");
     }

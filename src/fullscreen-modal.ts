@@ -9,7 +9,6 @@ import {
   getPersistedFilters,
   normalizeFloorFilters,
   setFloorPositions,
-  setPersistedBundleSimilar,
   setPersistedFloorFilters,
   setPersistedJunkFilter,
   setPersistedKindFilters,
@@ -44,9 +43,8 @@ export class EntityGraphFullscreen extends HTMLElement {
   private _data: FilteredGraphData | null = null;
   private _title = "Entity Graph";
   private _onSyncCollapsed: ((filters: PersistedFilters) => void) | null = null;
-  private _kindFilters: KindFilters = { area: true, entity: true, automation: true };
+  private _kindFilters: KindFilters = { floor: true, area: true, entity: true, automation: true };
   private _junkFilter = true;
-  private _bundleSimilar = true;
   private _floorFilters: string[] = [];
   private _floorOptions: string[] = [];
   private _floorMenuOpen = false;
@@ -81,7 +79,6 @@ export class EntityGraphFullscreen extends HTMLElement {
     const persisted = getPersistedFilters(layoutStore, filterDefaults);
     this._kindFilters = { ...persisted.kindFilters };
     this._junkFilter = persisted.junkFilter;
-    this._bundleSimilar = persisted.bundleSimilar;
     this._floorFilters = persisted.floorFilters;
     this._floorOptions = (baseData.floors || []).filter((o) => o && o !== "All");
     this._floorMenuOpen = false;
@@ -89,7 +86,6 @@ export class EntityGraphFullscreen extends HTMLElement {
     this._data = buildFilteredGraph(baseData, {
       junkFilter: this._junkFilter,
       floorFilters: this._floorFilters,
-      bundleSimilar: this._bundleSimilar,
     });
 
     this._render();
@@ -126,15 +122,14 @@ export class EntityGraphFullscreen extends HTMLElement {
       junkFilter: this._junkFilter,
       floorFilters: this._floorFilters,
       kindFilters: { ...this._kindFilters },
-      bundleSimilar: this._bundleSimilar,
     };
   }
 
   private _updateStats(): void {
-    const c = this._data?.counts || { area: 0, entity: 0, automation: 0, edges: 0 };
+    const c = this._data?.counts || { floor: 0, area: 0, entity: 0, automation: 0, edges: 0 };
     const el = this.shadowRoot?.getElementById("stats");
     if (el) {
-      el.textContent = `${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links`;
+      el.textContent = `${c.floor} floors · ${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links`;
     }
   }
 
@@ -198,7 +193,6 @@ export class EntityGraphFullscreen extends HTMLElement {
     this._data = buildFilteredGraph(this._baseData, {
       junkFilter: this._junkFilter,
       floorFilters: this._floorFilters,
-      bundleSimilar: this._bundleSimilar,
     });
     this._updateStats();
     this._mountGraph(this._data);
@@ -211,7 +205,7 @@ export class EntityGraphFullscreen extends HTMLElement {
 
   private _render(): void {
     if (!this.shadowRoot) return;
-    const c = this._data?.counts || { area: 0, entity: 0, automation: 0, edges: 0 };
+    const c = this._data?.counts || { floor: 0, area: 0, entity: 0, automation: 0, edges: 0 };
     const selectedSet = new Set(normalizeFloorFilters(this._floorFilters));
     const floorItemsHtml = (this._floorOptions || [])
       .map((opt) => {
@@ -363,7 +357,7 @@ export class EntityGraphFullscreen extends HTMLElement {
         <div class="topbar">
           <div class="bar-group">
             <span class="title">${escapeHtml(this._title)}</span>
-            <span class="stats" id="stats">${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links</span>
+            <span class="stats" id="stats">${c.floor} floors · ${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links</span>
           </div>
           <div class="bar-group">
             <div class="floor-dropdown" id="floor-dropdown">
@@ -383,14 +377,12 @@ export class EntityGraphFullscreen extends HTMLElement {
             <button class="pill ${this._junkFilter ? "active-filter" : "off"}" id="btn-junk" title="Hide secondary device entities that have no relationships other than their area">
               Hide Junk
             </button>
-            <button class="pill ${this._bundleSimilar ? "active-filter" : "off"}" id="btn-bundle" title="Bundle entities that share the exact same set of relationships into Nx circles">
-              Bundle
-            </button>
           </div>
           <div class="bar-group">
             <input class="search" id="search" type="text" placeholder="Search…" />
           </div>
           <div class="bar-group">
+            <button class="pill ${this._kindFilters.floor ? "" : "off"}" data-kind="floor"><span class="dot" style="background:${COLORS.floor.fill}"></span>Floors</button>
             <button class="pill ${this._kindFilters.area ? "" : "off"}" data-kind="area"><span class="dot" style="background:${COLORS.area.fill}"></span>Areas</button>
             <button class="pill ${this._kindFilters.entity ? "" : "off"}" data-kind="entity"><span class="dot" style="background:${COLORS.entity.fill}"></span>Entities</button>
             <button class="pill ${this._kindFilters.automation ? "" : "off"}" data-kind="automation"><span class="dot" style="background:${COLORS.automation.fill}"></span>Automations</button>
@@ -405,6 +397,7 @@ export class EntityGraphFullscreen extends HTMLElement {
         </div>
         <svg class="canvas" id="svg"></svg>
         <div class="legend">
+          <span class="leg-item"><span class="dot" style="background:${COLORS.floor.fill}"></span>Floor</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.area.fill}"></span>Area</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.entity.fill}"></span>Entity</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.automation.fill}"></span>Automation</span>
@@ -489,17 +482,6 @@ export class EntityGraphFullscreen extends HTMLElement {
       junkBtn.classList.toggle("off", !this._junkFilter);
       if (this._layoutStore) {
         setPersistedJunkFilter(this._hass, this._layoutStore, this._junkFilter);
-      }
-      this._applyFiltersAndRemount();
-    });
-
-    const bundleBtn = root.getElementById("btn-bundle");
-    bundleBtn?.addEventListener("click", () => {
-      this._bundleSimilar = !this._bundleSimilar;
-      bundleBtn.classList.toggle("active-filter", this._bundleSimilar);
-      bundleBtn.classList.toggle("off", !this._bundleSimilar);
-      if (this._layoutStore) {
-        setPersistedBundleSimilar(this._hass, this._layoutStore, this._bundleSimilar);
       }
       this._applyFiltersAndRemount();
     });

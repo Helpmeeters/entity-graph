@@ -10,6 +10,7 @@ import type {
 export const LAYOUT_STORAGE_KEY = "entity_graph_layouts";
 
 const DEFAULT_KIND_FILTERS: KindFilters = {
+  floor: true,
   area: true,
   entity: true,
   automation: true,
@@ -57,7 +58,6 @@ export function getPersistedFilters(
   defaults: FilterDefaults = {},
 ): PersistedFilters {
   const junkDefault = defaults.junkFilterDefault ?? true;
-  const bundleDefault = defaults.bundleSimilarDefault ?? true;
   return {
     junkFilter:
       typeof layoutStore?.junkFilter === "boolean" ? layoutStore.junkFilter : junkDefault,
@@ -66,8 +66,6 @@ export function getPersistedFilters(
       ...DEFAULT_KIND_FILTERS,
       ...(layoutStore?.kindFilters ?? {}),
     },
-    bundleSimilar:
-      typeof layoutStore?.bundleSimilar === "boolean" ? layoutStore.bundleSimilar : bundleDefault,
   };
 }
 
@@ -81,7 +79,6 @@ function normalizeStoreShape(raw: unknown): LayoutStore {
     floors: obj.floors && typeof obj.floors === "object" ? obj.floors : {},
   };
   if (typeof obj.junkFilter === "boolean") store.junkFilter = obj.junkFilter;
-  if (typeof obj.bundleSimilar === "boolean") store.bundleSimilar = obj.bundleSimilar;
   if (Array.isArray(obj.floorFilters)) store.floorFilters = normalizeFloorFilters(obj.floorFilters);
   return store;
 }
@@ -196,15 +193,6 @@ export function setPersistedFloorFilters(
   floorFilters: string[],
 ): void {
   store.floorFilters = normalizeFloorFilters(floorFilters);
-  scheduleSaveLayoutStore(hass, store, true);
-}
-
-export function setPersistedBundleSimilar(
-  hass: Hass | null | undefined,
-  store: LayoutStore,
-  enabled: boolean,
-): void {
-  store.bundleSimilar = Boolean(enabled);
   scheduleSaveLayoutStore(hass, store, true);
 }
 

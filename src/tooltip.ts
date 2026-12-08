@@ -26,6 +26,10 @@ export function buildTooltipHtml(
     if (node.brightness) props.push(["Brightness", node.brightness]);
     if (node.temperature != null) props.push(["Temp", `${node.temperature}°`]);
     if (node.deviceName) props.push(["Device", node.deviceName]);
+  } else if (node.kind === "floor") {
+    const areaCount = node.connections.filter((x) => x.kind === "area").length;
+    props.push(["Areas", areaCount]);
+    props.push(["Total Links", node.degree]);
   } else if (node.kind === "area") {
     if (node.floor) props.push(["Floor", node.floor]);
     const entCount = node.connections.filter((x) => x.kind === "entity").length;
@@ -82,6 +86,30 @@ export function buildTooltipHtml(
     `;
   }
 
+  let viaAutoHtml = "";
+  const viaConns = node.viaAutomationConnections || [];
+  if (viaConns.length > 0) {
+    const shownVia = viaConns.slice(0, maxConns);
+    const extraVia = viaConns.length - shownVia.length;
+    const viaRows = shownVia
+      .map((conn) => {
+        const cc = COLORS[conn.kind] || COLORS.entity;
+        const cls = interactive ? "tt-conn tt-conn-btn" : "tt-conn";
+        const dataAttr = interactive ? ` data-node-id="${escapeHtml(conn.id)}"` : "";
+        const viaText = conn.viaAutomations.length ? `via ${conn.viaAutomations.join(", ")}` : "";
+        return `<div class="${cls}"${dataAttr}>
+          <span class="tt-dot" style="background:${cc.fill}"></span>
+          <span class="tt-cname">${escapeHtml(conn.name)}</span>
+          ${viaText ? `<span class="tt-crel tt-crel-via" title="${escapeHtml(viaText)}">${escapeHtml(viaText)}</span>` : ""}
+        </div>`;
+      })
+      .join("");
+    viaAutoHtml = `
+      <div class="tt-sec-title" style="margin-top:8px">Connections via Automation (${viaConns.length})</div>
+      <div class="tt-conns">${viaRows}${extraVia > 0 ? `<div class="tt-more">+${extraVia} more</div>` : ""}</div>
+    `;
+  }
+
   return `
     <div class="tt-head">
       <div class="tt-icon" style="background:${c.fill}">
@@ -101,6 +129,7 @@ export function buildTooltipHtml(
     ${membersHtml}
     <div class="tt-sec-title">${node.isBundle ? "Shared Connections" : "Connections"} (${node.connections.length})</div>
     <div class="tt-conns">${connsHtml}${extra > 0 ? `<div class="tt-more">+${extra} more</div>` : ""}</div>
+    ${viaAutoHtml}
   `;
 }
 
@@ -149,5 +178,6 @@ export const TOOLTIP_STYLES = `
   .tt-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
   .tt-cname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e2e8f0; font-size: 11.5px; }
   .tt-crel { font-size: 10px; color: #64748b; flex-shrink: 0; }
+  .tt-crel-via { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fbbf24; opacity: 0.85; }
   .tt-more { font-size: 11px; color: #94a3b8; padding: 2px 4px; font-style: italic; }
 `;

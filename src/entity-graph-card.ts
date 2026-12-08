@@ -98,7 +98,7 @@ export class EntityGraphCard extends HTMLElement {
     }
     if (this._initialized && this._baseData) {
       const f = getPersistedFilters(this._layoutStore, this._filterDefaults());
-      const key = `${f.junkFilter}|${getFloorLayoutKey(f.floorFilters)}|${f.bundleSimilar}|${f.kindFilters.area},${f.kindFilters.entity},${f.kindFilters.automation}`;
+      const key = `${f.junkFilter}|${getFloorLayoutKey(f.floorFilters)}|${f.kindFilters.floor},${f.kindFilters.area},${f.kindFilters.entity},${f.kindFilters.automation}`;
       if (key !== this._lastFilterKey) {
         this._renderFilteredMini(f);
       }
@@ -121,10 +121,6 @@ export class EntityGraphCard extends HTMLElement {
       junkFilterDefault:
         typeof this._config.junk_filter_default === "boolean"
           ? this._config.junk_filter_default
-          : true,
-      bundleSimilarDefault:
-        typeof this._config.bundle_similar_default === "boolean"
-          ? this._config.bundle_similar_default
           : true,
     };
   }
@@ -210,7 +206,6 @@ export class EntityGraphCard extends HTMLElement {
           <div class="footer">
             <span class="counts" id="counts">Loading…</span>
             <span style="display:inline-flex;align-items:center;gap:6px">
-              <span class="filter-tag" id="bundle-tag">Bundled</span>
               <span class="filter-tag" id="junk-tag">Clean</span>
             </span>
           </div>
@@ -229,12 +224,10 @@ export class EntityGraphCard extends HTMLElement {
     const floorFilters = normalizeFloorFilters(filters.floorFilters);
     const floorKey = getFloorLayoutKey(floorFilters);
     const kindFilters = filters.kindFilters;
-    const bundleSimilar = Boolean(filters.bundleSimilar);
-    this._lastFilterKey = `${filters.junkFilter}|${floorKey}|${bundleSimilar}|${kindFilters.area},${kindFilters.entity},${kindFilters.automation}`;
+    this._lastFilterKey = `${filters.junkFilter}|${floorKey}|${kindFilters.floor},${kindFilters.area},${kindFilters.entity},${kindFilters.automation}`;
     this._data = buildFilteredGraph(this._baseData, {
       junkFilter: filters.junkFilter,
       floorFilters,
-      bundleSimilar,
     });
 
     const floorTag = this.shadowRoot.getElementById("floor-tag");
@@ -247,10 +240,6 @@ export class EntityGraphCard extends HTMLElement {
         floorTag.classList.remove("show");
       }
     }
-    const bundleTag = this.shadowRoot.getElementById("bundle-tag");
-    if (bundleTag) {
-      bundleTag.classList.toggle("show", bundleSimilar);
-    }
     const junkTag = this.shadowRoot.getElementById("junk-tag");
     if (junkTag) {
       junkTag.classList.toggle("show", Boolean(filters.junkFilter));
@@ -259,6 +248,7 @@ export class EntityGraphCard extends HTMLElement {
     const countsEl = this.shadowRoot.getElementById("counts");
     if (countsEl) {
       countsEl.innerHTML = `
+        <span class="c-item"><span class="dot" style="background:${COLORS.floor.fill}"></span>${this._data.counts.floor}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.area.fill}"></span>${this._data.counts.area}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.entity.fill}"></span>${this._data.counts.entity}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.automation.fill}"></span>${this._data.counts.automation}</span>

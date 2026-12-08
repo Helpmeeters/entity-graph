@@ -1,5 +1,6 @@
 // Material Design 24x24 SVG path data for crisp 60fps vector icons inside SVG circles
 const ICONS = {
+    floor: "M12,16L19.36,10.27L21,9L12,2L3,9L4.63,10.27M12,18.54L4.62,12.81L3,14.07L12,21.07L21,14.07L19.37,12.8L12,18.54Z",
     area: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
     automation: "M11,15H6L13,1V9H18L11,23V15Z",
     entity: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8Z",
@@ -57,6 +58,13 @@ const ICONS = {
     ruler: "M1.39,18.36L3.16,16.6L4.58,18L5.64,16.95L4.22,15.54L5.64,14.12L8.11,16.6L9.17,15.54L6.7,13.06L8.11,11.65L9.53,13.06L10.59,12L9.17,10.59L10.59,9.17L13.06,11.65L14.12,10.59L11.65,8.11L13.06,6.7L14.47,8.11L15.54,7.05L14.12,5.64L15.54,4.22L18,6.7L19.07,5.64L16.6,3.16L18.36,1.39L22.61,5.64L5.64,22.61L1.39,18.36Z",
 };
 const COLORS = {
+    floor: {
+        fill: "#8b5cf6",
+        stroke: "#c4b5fd",
+        active: "#a78bfa",
+        badgeBg: "rgba(139,92,246,0.24)",
+        badgeText: "#c4b5fd",
+    },
     area: {
         fill: "#10b981",
         stroke: "#6ee7b7",
@@ -80,6 +88,7 @@ const COLORS = {
     },
 };
 const EDGE_COLORS = {
+    floor_area: "rgba(167, 139, 250, 0.42)",
     area_member: "rgba(148, 163, 184, 0.24)",
     automation_entity: "rgba(245, 158, 11, 0.34)",
     automation_area: "rgba(52, 211, 153, 0.34)",
@@ -87,6 +96,7 @@ const EDGE_COLORS = {
     group_member: "rgba(56, 189, 248, 0.40)",
 };
 const REL_LABELS = {
+    floor_area: "on floor",
     area_member: "in area",
     automation_entity: "automation",
     automation_area: "targets area",
@@ -277,7 +287,6 @@ class EntityGraphCardEditor extends HTMLElement {
         this._rendered = true;
         const titleVal = typeof this._config.title === "string" ? this._config.title : "";
         const junkDefault = this._config.junk_filter_default !== false;
-        const bundleDefault = this._config.bundle_similar_default !== false;
         this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -364,18 +373,10 @@ class EntityGraphCardEditor extends HTMLElement {
           </span>
           <input id="ed-junk" class="toggle-input" type="checkbox"${junkDefault ? " checked" : ""} />
         </label>
-        <label class="toggle-row" for="ed-bundle">
-          <span class="toggle-text">
-            <span class="toggle-title">Bundle similar entities by default</span>
-            <span class="toggle-desc">Default state for grouping entities with identical relationships into packed circles.</span>
-          </span>
-          <input id="ed-bundle" class="toggle-input" type="checkbox"${bundleDefault ? " checked" : ""} />
-        </label>
       </div>
     `;
         const titleEl = this.shadowRoot.getElementById("ed-title");
         const junkEl = this.shadowRoot.getElementById("ed-junk");
-        const bundleEl = this.shadowRoot.getElementById("ed-bundle");
         titleEl?.addEventListener("input", () => {
             const val = titleEl.value.trim();
             const next = { ...this._config };
@@ -393,26 +394,17 @@ class EntityGraphCardEditor extends HTMLElement {
                 junk_filter_default: junkEl.checked,
             });
         });
-        bundleEl?.addEventListener("change", () => {
-            this._emitChange({
-                ...this._config,
-                bundle_similar_default: bundleEl.checked,
-            });
-        });
     }
     _syncInputs() {
         if (!this.shadowRoot)
             return;
         const titleEl = this.shadowRoot.getElementById("ed-title");
         const junkEl = this.shadowRoot.getElementById("ed-junk");
-        const bundleEl = this.shadowRoot.getElementById("ed-bundle");
         const titleVal = typeof this._config.title === "string" ? this._config.title : "";
         if (titleEl && titleEl.value !== titleVal)
             titleEl.value = titleVal;
         if (junkEl)
             junkEl.checked = this._config.junk_filter_default !== false;
-        if (bundleEl)
-            bundleEl.checked = this._config.bundle_similar_default !== false;
     }
     _emitChange(nextConfig) {
         this._config = nextConfig;
@@ -5903,6 +5895,7 @@ function zoom() {
 
 const LAYOUT_STORAGE_KEY = "entity_graph_layouts";
 const DEFAULT_KIND_FILTERS = {
+    floor: true,
     area: true,
     entity: true,
     automation: true,
@@ -5934,7 +5927,6 @@ function formatFloorLabel(floorFilters) {
 }
 function getPersistedFilters(layoutStore, defaults = {}) {
     const junkDefault = defaults.junkFilterDefault ?? true;
-    const bundleDefault = defaults.bundleSimilarDefault ?? true;
     return {
         junkFilter: typeof layoutStore?.junkFilter === "boolean" ? layoutStore.junkFilter : junkDefault,
         floorFilters: normalizeFloorFilters(layoutStore?.floorFilters),
@@ -5942,7 +5934,6 @@ function getPersistedFilters(layoutStore, defaults = {}) {
             ...DEFAULT_KIND_FILTERS,
             ...(layoutStore?.kindFilters ?? {}),
         },
-        bundleSimilar: typeof layoutStore?.bundleSimilar === "boolean" ? layoutStore.bundleSimilar : bundleDefault,
     };
 }
 function normalizeStoreShape(raw) {
@@ -5956,8 +5947,6 @@ function normalizeStoreShape(raw) {
     };
     if (typeof obj.junkFilter === "boolean")
         store.junkFilter = obj.junkFilter;
-    if (typeof obj.bundleSimilar === "boolean")
-        store.bundleSimilar = obj.bundleSimilar;
     if (Array.isArray(obj.floorFilters))
         store.floorFilters = normalizeFloorFilters(obj.floorFilters);
     return store;
@@ -6055,19 +6044,16 @@ function setPersistedFloorFilters(hass, store, floorFilters) {
     store.floorFilters = normalizeFloorFilters(floorFilters);
     scheduleSaveLayoutStore(hass, store, true);
 }
-function setPersistedBundleSimilar(hass, store, enabled) {
-    store.bundleSimilar = Boolean(enabled);
-    scheduleSaveLayoutStore(hass, store, true);
-}
 function setPersistedKindFilters(hass, store, kindFilters) {
     store.kindFilters = { ...kindFilters };
     scheduleSaveLayoutStore(hass, store, true);
 }
 
 const KIND_ORDER = {
-    area: 0,
-    automation: 1,
-    entity: 2,
+    floor: 0,
+    area: 1,
+    automation: 2,
+    entity: 3,
 };
 function hashString(str) {
     let h = 2166136261;
@@ -6077,11 +6063,11 @@ function hashString(str) {
     }
     return (h >>> 0).toString(36);
 }
-function buildFilteredGraph(baseData, { junkFilter = true, floorFilters = [], floorFilter = "All", bundleSimilar = false, } = {}) {
+function buildFilteredGraph(baseData, { junkFilter = true, floorFilters = [], floorFilter = "All", } = {}) {
     const { nodesMap, edges, floors } = baseData;
     const hasNonAreaRel = new Set();
     for (const e of edges) {
-        if (e.rel !== "area_member") {
+        if (e.rel !== "area_member" && e.rel !== "floor_area") {
             hasNonAreaRel.add(e.source);
             hasNonAreaRel.add(e.target);
         }
@@ -6100,6 +6086,9 @@ function buildFilteredGraph(baseData, { junkFilter = true, floorFilters = [], fl
         const floorKeep = new Set();
         for (const id of kept) {
             const n = nodesMap.get(id);
+            if (n && n.kind === "floor" && ((n.floor && activeFloorSet.has(n.floor)) || activeFloorSet.has(n.name))) {
+                floorKeep.add(id);
+            }
             if (n && n.kind === "area" && n.floor && activeFloorSet.has(n.floor)) {
                 floorAreaIds.add(n.rawId);
                 floorKeep.add(id);
@@ -6152,98 +6141,89 @@ function buildFilteredGraph(baseData, { junkFilter = true, floorFilters = [], fl
             adj.get(e.target).push({ id: e.source, rel: e.rel });
         }
     }
+    // Always bundle entities that share the exact same (target, rel) signature
     const workingNodesMap = new Map();
-    let workingEdges = keptEdges;
-    if (bundleSimilar) {
-        const sigGroups = new Map();
-        for (const id of kept) {
-            const conns = adj.get(id);
-            if (!conns || conns.length === 0)
-                continue;
-            const base = nodesMap.get(id);
-            if (!base || base.kind !== "entity")
-                continue;
-            const sig = conns
-                .map((c) => `${c.id}|${c.rel}`)
-                .sort()
-                .join(";");
-            const group = sigGroups.get(sig);
-            if (group) {
-                group.push(id);
-            }
-            else {
-                sigGroups.set(sig, [id]);
-            }
+    const sigGroups = new Map();
+    for (const id of kept) {
+        const conns = adj.get(id);
+        if (!conns || conns.length === 0)
+            continue;
+        const base = nodesMap.get(id);
+        if (!base || base.kind !== "entity")
+            continue;
+        const sig = conns
+            .map((c) => `${c.id}|${c.rel}`)
+            .sort()
+            .join(";");
+        const group = sigGroups.get(sig);
+        if (group) {
+            group.push(id);
         }
-        const bundledIds = new Set();
-        const idRemap = new Map();
-        for (const [sig, memberIds] of sigGroups.entries()) {
-            if (memberIds.length < 2)
-                continue;
-            const members = memberIds
-                .map((mid) => nodesMap.get(mid))
-                .sort((a, b) => a.name.localeCompare(b.name));
-            const bundleId = `bundle:${hashString(sig)}`;
-            for (const mid of memberIds) {
-                bundledIds.add(mid);
-                idRemap.set(mid, bundleId);
-            }
-            const domains = [
-                ...new Set(members.map((m) => m.domain).filter((d) => Boolean(d))),
-            ];
-            const areaNames = [
-                ...new Set(members.map((m) => m.areaName).filter((a) => Boolean(a))),
-            ];
-            const labelType = domains.length === 1 ? `${domains[0].replace(/_/g, " ")}s` : "entities";
-            const activeCount = members.filter((m) => m.active).length;
-            const radius = Math.min(30, Math.round((14 + Math.sqrt(members.length) * 3.5) * 10) / 10);
-            workingNodesMap.set(bundleId, {
-                id: bundleId,
-                rawId: `${members.length} ${labelType}`,
-                kind: "entity",
-                domain: domains.length === 1 ? domains[0] : "bundle",
-                name: `${members.length}x ${labelType}`,
-                iconPath: ICONS.entity,
-                state: `${activeCount}/${members.length} active`,
-                areaId: members[0]?.areaId || null,
-                areaName: areaNames.length === 1 ? areaNames[0] : null,
-                floor: members[0]?.floor || null,
-                radius,
-                active: activeCount > 0,
-                isSecondaryJunk: false,
-                isBundle: true,
-                bundleCount: members.length,
-                bundleDomains: domains,
-                bundleMembers: members,
-            });
+        else {
+            sigGroups.set(sig, [id]);
         }
-        for (const id of kept) {
-            if (!bundledIds.has(id)) {
-                const node = nodesMap.get(id);
-                if (node)
-                    workingNodesMap.set(id, node);
-            }
-        }
-        const dedupEdges = new Map();
-        for (const e of keptEdges) {
-            const s = idRemap.get(e.source) || e.source;
-            const t = idRemap.get(e.target) || e.target;
-            if (s === t)
-                continue;
-            const key = s < t ? `${s}|${t}|${e.rel}` : `${t}|${s}|${e.rel}`;
-            if (!dedupEdges.has(key)) {
-                dedupEdges.set(key, { source: s, target: t, rel: e.rel });
-            }
-        }
-        workingEdges = [...dedupEdges.values()];
     }
-    else {
-        for (const id of kept) {
+    const bundledIds = new Set();
+    const idRemap = new Map();
+    for (const [sig, memberIds] of sigGroups.entries()) {
+        if (memberIds.length < 2)
+            continue;
+        const members = memberIds
+            .map((mid) => nodesMap.get(mid))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        const bundleId = `bundle:${hashString(sig)}`;
+        for (const mid of memberIds) {
+            bundledIds.add(mid);
+            idRemap.set(mid, bundleId);
+        }
+        const domains = [
+            ...new Set(members.map((m) => m.domain).filter((d) => Boolean(d))),
+        ];
+        const areaNames = [
+            ...new Set(members.map((m) => m.areaName).filter((a) => Boolean(a))),
+        ];
+        const labelType = domains.length === 1 ? `${domains[0].replace(/_/g, " ")}s` : "entities";
+        const activeCount = members.filter((m) => m.active).length;
+        const radius = Math.min(30, Math.round((14 + Math.sqrt(members.length) * 3.5) * 10) / 10);
+        workingNodesMap.set(bundleId, {
+            id: bundleId,
+            rawId: `${members.length} ${labelType}`,
+            kind: "entity",
+            domain: domains.length === 1 ? domains[0] : "bundle",
+            name: `${members.length}x ${labelType}`,
+            iconPath: ICONS.entity,
+            state: `${activeCount}/${members.length} active`,
+            areaId: members[0]?.areaId || null,
+            areaName: areaNames.length === 1 ? areaNames[0] : null,
+            floor: members[0]?.floor || null,
+            radius,
+            active: activeCount > 0,
+            isSecondaryJunk: false,
+            isBundle: true,
+            bundleCount: members.length,
+            bundleDomains: domains,
+            bundleMembers: members,
+        });
+    }
+    for (const id of kept) {
+        if (!bundledIds.has(id)) {
             const node = nodesMap.get(id);
             if (node)
                 workingNodesMap.set(id, node);
         }
     }
+    const dedupEdges = new Map();
+    for (const e of keptEdges) {
+        const s = idRemap.get(e.source) || e.source;
+        const t = idRemap.get(e.target) || e.target;
+        if (s === t)
+            continue;
+        const key = s < t ? `${s}|${t}|${e.rel}` : `${t}|${s}|${e.rel}`;
+        if (!dedupEdges.has(key)) {
+            dedupEdges.set(key, { source: s, target: t, rel: e.rel });
+        }
+    }
+    const workingEdges = [...dedupEdges.values()];
     const workingAdj = new Map();
     for (const e of workingEdges) {
         if (!workingAdj.has(e.source))
@@ -6279,7 +6259,13 @@ function buildFilteredGraph(baseData, { junkFilter = true, floorFilters = [], fl
         finalIds.add(id);
     }
     const finalEdges = workingEdges.filter((e) => finalIds.has(e.source) && finalIds.has(e.target));
+    const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
+    const finalNeighborMap = buildNeighborMap(finalNodes, finalEdges);
+    for (const node of finalNodes) {
+        node.viaAutomationConnections = computeViaAutomationConnections(node.id, finalNodeById, finalNeighborMap);
+    }
     const counts = {
+        floor: finalNodes.filter((n) => n.kind === "floor").length,
         area: finalNodes.filter((n) => n.kind === "area").length,
         entity: finalNodes.filter((n) => n.kind === "entity").length,
         automation: finalNodes.filter((n) => n.kind === "automation").length,
@@ -6325,6 +6311,51 @@ function computeHighlightSets(centerId, nodeById, neighborMap) {
         }
     }
     return { hovNodes, hovAutos };
+}
+function computeViaAutomationConnections(centerId, nodeById, neighborMap) {
+    const direct = neighborMap.get(centerId);
+    if (!direct)
+        return [];
+    const adjacentAutos = [];
+    for (const nid of direct) {
+        if (nid === centerId)
+            continue;
+        const nb = nodeById.get(nid);
+        if (nb && nb.kind === "automation") {
+            adjacentAutos.push(nid);
+        }
+    }
+    if (adjacentAutos.length === 0)
+        return [];
+    const viaMap = new Map();
+    for (const autoId of adjacentAutos) {
+        const autoName = nodeById.get(autoId)?.name || autoId;
+        const autoNeighbors = neighborMap.get(autoId);
+        if (!autoNeighbors)
+            continue;
+        for (const nid of autoNeighbors) {
+            if (nid === centerId || direct.has(nid))
+                continue;
+            let viaSet = viaMap.get(nid);
+            if (!viaSet) {
+                viaSet = new Set();
+                viaMap.set(nid, viaSet);
+            }
+            viaSet.add(autoName);
+        }
+    }
+    const result = [];
+    for (const [id, viaSet] of viaMap.entries()) {
+        const other = nodeById.get(id);
+        result.push({
+            id,
+            name: other?.name || id,
+            kind: other?.kind || "entity",
+            viaAutomations: [...viaSet].sort((a, b) => a.localeCompare(b)),
+        });
+    }
+    result.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name));
+    return result;
 }
 function isHighlightedEdge(hoveredId, sid, tid, hovAutos) {
     if (!hoveredId)
@@ -6389,6 +6420,11 @@ function buildTooltipHtml(node, maxConns = 12, interactive = false) {
         if (node.deviceName)
             props.push(["Device", node.deviceName]);
     }
+    else if (node.kind === "floor") {
+        const areaCount = node.connections.filter((x) => x.kind === "area").length;
+        props.push(["Areas", areaCount]);
+        props.push(["Total Links", node.degree]);
+    }
     else if (node.kind === "area") {
         if (node.floor)
             props.push(["Floor", node.floor]);
@@ -6441,6 +6477,29 @@ function buildTooltipHtml(node, maxConns = 12, interactive = false) {
       <div class="tt-conns" style="margin-bottom:8px">${mRows}${extraMembers > 0 ? `<div class="tt-more">+${extraMembers} more</div>` : ""}</div>
     `;
     }
+    let viaAutoHtml = "";
+    const viaConns = node.viaAutomationConnections || [];
+    if (viaConns.length > 0) {
+        const shownVia = viaConns.slice(0, maxConns);
+        const extraVia = viaConns.length - shownVia.length;
+        const viaRows = shownVia
+            .map((conn) => {
+            const cc = COLORS[conn.kind] || COLORS.entity;
+            const cls = interactive ? "tt-conn tt-conn-btn" : "tt-conn";
+            const dataAttr = interactive ? ` data-node-id="${escapeHtml(conn.id)}"` : "";
+            const viaText = conn.viaAutomations.length ? `via ${conn.viaAutomations.join(", ")}` : "";
+            return `<div class="${cls}"${dataAttr}>
+          <span class="tt-dot" style="background:${cc.fill}"></span>
+          <span class="tt-cname">${escapeHtml(conn.name)}</span>
+          ${viaText ? `<span class="tt-crel tt-crel-via" title="${escapeHtml(viaText)}">${escapeHtml(viaText)}</span>` : ""}
+        </div>`;
+        })
+            .join("");
+        viaAutoHtml = `
+      <div class="tt-sec-title" style="margin-top:8px">Connections via Automation (${viaConns.length})</div>
+      <div class="tt-conns">${viaRows}${extraVia > 0 ? `<div class="tt-more">+${extraVia} more</div>` : ""}</div>
+    `;
+    }
     return `
     <div class="tt-head">
       <div class="tt-icon" style="background:${c.fill}">
@@ -6458,6 +6517,7 @@ function buildTooltipHtml(node, maxConns = 12, interactive = false) {
     ${membersHtml}
     <div class="tt-sec-title">${node.isBundle ? "Shared Connections" : "Connections"} (${node.connections.length})</div>
     <div class="tt-conns">${connsHtml}${extra > 0 ? `<div class="tt-more">+${extra} more</div>` : ""}</div>
+    ${viaAutoHtml}
   `;
 }
 const TOOLTIP_STYLES = `
@@ -6505,6 +6565,7 @@ const TOOLTIP_STYLES = `
   .tt-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
   .tt-cname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e2e8f0; font-size: 11.5px; }
   .tt-crel { font-size: 10px; color: #64748b; flex-shrink: 0; }
+  .tt-crel-via { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fbbf24; opacity: 0.85; }
   .tt-more { font-size: 11px; color: #94a3b8; padding: 2px 4px; font-style: italic; }
 `;
 
@@ -6595,7 +6656,7 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
         .data(edges)
         .join("line")
         .attr("stroke", (d) => EDGE_COLORS[d.rel] || "rgba(148,163,184,0.22)")
-        .attr("stroke-width", isFullscreen ? 1.15 : 0.9)
+        .attr("stroke-width", (d) => d.rel === "floor_area" ? (isFullscreen ? 2.0 : 1.5) : isFullscreen ? 1.15 : 0.9)
         .attr("stroke-dasharray", (d) => d.rel === "automation_area" || d.rel === "group_member" ? "3,3" : null);
     const scaleFactor = 1;
     const nodeSel = nodeLayer
@@ -6613,7 +6674,7 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
     })
         .attr("fill-opacity", (d) => (d.active ? 0.94 : 0.62))
         .attr("stroke", (d) => (COLORS[d.kind] || COLORS.entity).stroke)
-        .attr("stroke-width", (d) => (d.kind === "area" ? 1.8 : d.active ? 1.4 : 0.9))
+        .attr("stroke-width", (d) => d.kind === "floor" ? 2.4 : d.kind === "area" ? 1.8 : d.active ? 1.4 : 0.9)
         .attr("stroke-opacity", (d) => (d.active ? 0.9 : 0.45));
     // Icon-only node circles (or circle-packed member circles for bundled entity nodes)
     nodeSel
@@ -6662,6 +6723,7 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
     const nodeById = new Map(nodes.map((n) => [n.id, n]));
     const neighborMap = buildNeighborMap(nodes, edges);
     let activeFilters = {
+        floor: true,
         area: true,
         entity: true,
         automation: true,
@@ -6707,9 +6769,15 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
             const sid = getEndpointId(d.source);
             const tid = getEndpointId(d.target);
             if (hoveredId && isHighlightedEdge(hoveredId, sid, tid, hovAutos)) {
-                return isFullscreen ? 2.2 : 1.6;
+                return d.rel === "floor_area"
+                    ? isFullscreen
+                        ? 2.8
+                        : 2.0
+                    : isFullscreen
+                        ? 2.2
+                        : 1.6;
             }
-            return isFullscreen ? 1.15 : 0.9;
+            return d.rel === "floor_area" ? (isFullscreen ? 2.0 : 1.5) : isFullscreen ? 1.15 : 0.9;
         });
     }
     function positionTooltip(evt) {
@@ -6742,6 +6810,7 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
         return {
             ...c.member,
             connections: c.parentBundle.connections,
+            viaAutomationConnections: c.parentBundle.viaAutomationConnections,
             degree: c.parentBundle.degree,
         };
     }
@@ -6779,23 +6848,23 @@ function mountForceGraph({ svgEl, tooltipEl, rawData, isFullscreen, savedPositio
             onNodeClick(makeChildViewNode(c));
         });
     }
-    // Canonical (0, 0)-centered force simulation
+    // Canonical (0, 0)-centered force simulation with strong floor gravitational anchors
     const sim = simulation(nodes)
         .force("link", link(edges)
         .id((d) => d.id)
-        .distance((d) => (d.rel === "area_member" ? 58 : 95))
-        .strength((d) => (d.rel === "area_member" ? 0.55 : 0.18)))
+        .distance((d) => (d.rel === "floor_area" ? 72 : d.rel === "area_member" ? 54 : 95))
+        .strength((d) => (d.rel === "floor_area" ? 0.92 : d.rel === "area_member" ? 0.55 : 0.18)))
         .force("charge", manyBody()
-        .strength((d) => (d.kind === "area" ? -220 : -75))
-        .distanceMax(420))
-        .force("x", x(0).strength(0.05))
-        .force("y", y(0).strength(0.05))
+        .strength((d) => (d.kind === "floor" ? -520 : d.kind === "area" ? -220 : -75))
+        .distanceMax(600))
+        .force("x", x(0).strength((d) => d.kind === "floor" ? 0.22 : d.kind === "area" ? 0.06 : 0.04))
+        .force("y", y(0).strength((d) => d.kind === "floor" ? 0.22 : d.kind === "area" ? 0.06 : 0.04))
         .force("collide", collide()
-        .radius((d) => d.radius + 5)
+        .radius((d) => d.radius + (d.kind === "floor" ? 10 : 5))
         .iterations(2));
     sim.stop();
     if (savedCount === 0) {
-        for (let i = 0; i < 95; i++)
+        for (let i = 0; i < 120; i++)
             sim.tick();
     }
     else if (newCount > 0) {
@@ -7174,6 +7243,23 @@ async function fetchBaseGraphData(hass, forceRefresh = false) {
             edgeMap.set(key, { source, target, rel });
         }
     }
+    for (const f of floors || []) {
+        const id = `floor:${f.floor_id}`;
+        const name = f.name || f.floor_id;
+        nodesMap.set(id, {
+            id,
+            rawId: f.floor_id,
+            kind: "floor",
+            name,
+            iconPath: ICONS.floor,
+            mdiIcon: f.icon || "mdi:layers",
+            floorId: f.floor_id,
+            floor: name,
+            radius: 22,
+            active: true,
+            isSecondaryJunk: false,
+        });
+    }
     for (const a of areas || []) {
         const id = `area:${a.area_id}`;
         nodesMap.set(id, {
@@ -7267,6 +7353,9 @@ async function fetchBaseGraphData(hass, forceRefresh = false) {
         });
     }
     for (const node of nodesMap.values()) {
+        if (node.kind === "area" && node.floorId && nodesMap.has(`floor:${node.floorId}`)) {
+            addEdge(node.id, `floor:${node.floorId}`, "floor_area");
+        }
         if (node.kind === "entity" && node.areaId && areaMap.has(node.areaId)) {
             addEdge(node.id, `area:${node.areaId}`, "area_member");
         }
@@ -7323,9 +7412,8 @@ class EntityGraphFullscreen extends HTMLElement {
         this._data = null;
         this._title = "Entity Graph";
         this._onSyncCollapsed = null;
-        this._kindFilters = { area: true, entity: true, automation: true };
+        this._kindFilters = { floor: true, area: true, entity: true, automation: true };
         this._junkFilter = true;
-        this._bundleSimilar = true;
         this._floorFilters = [];
         this._floorOptions = [];
         this._floorMenuOpen = false;
@@ -7350,14 +7438,12 @@ class EntityGraphFullscreen extends HTMLElement {
         const persisted = getPersistedFilters(layoutStore, filterDefaults);
         this._kindFilters = { ...persisted.kindFilters };
         this._junkFilter = persisted.junkFilter;
-        this._bundleSimilar = persisted.bundleSimilar;
         this._floorFilters = persisted.floorFilters;
         this._floorOptions = (baseData.floors || []).filter((o) => o && o !== "All");
         this._floorMenuOpen = false;
         this._data = buildFilteredGraph(baseData, {
             junkFilter: this._junkFilter,
             floorFilters: this._floorFilters,
-            bundleSimilar: this._bundleSimilar,
         });
         this._render();
         document.addEventListener("keydown", this._onKeyDown);
@@ -7386,14 +7472,13 @@ class EntityGraphFullscreen extends HTMLElement {
             junkFilter: this._junkFilter,
             floorFilters: this._floorFilters,
             kindFilters: { ...this._kindFilters },
-            bundleSimilar: this._bundleSimilar,
         };
     }
     _updateStats() {
-        const c = this._data?.counts || { area: 0, entity: 0, automation: 0, edges: 0 };
+        const c = this._data?.counts || { floor: 0, area: 0, entity: 0, automation: 0, edges: 0 };
         const el = this.shadowRoot?.getElementById("stats");
         if (el) {
-            el.textContent = `${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links`;
+            el.textContent = `${c.floor} floors · ${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links`;
         }
     }
     _setFloorMenuOpen(open) {
@@ -7458,7 +7543,6 @@ class EntityGraphFullscreen extends HTMLElement {
         this._data = buildFilteredGraph(this._baseData, {
             junkFilter: this._junkFilter,
             floorFilters: this._floorFilters,
-            bundleSimilar: this._bundleSimilar,
         });
         this._updateStats();
         this._mountGraph(this._data);
@@ -7471,7 +7555,7 @@ class EntityGraphFullscreen extends HTMLElement {
     _render() {
         if (!this.shadowRoot)
             return;
-        const c = this._data?.counts || { area: 0, entity: 0, automation: 0, edges: 0 };
+        const c = this._data?.counts || { floor: 0, area: 0, entity: 0, automation: 0, edges: 0 };
         const selectedSet = new Set(normalizeFloorFilters(this._floorFilters));
         const floorItemsHtml = (this._floorOptions || [])
             .map((opt) => {
@@ -7622,7 +7706,7 @@ class EntityGraphFullscreen extends HTMLElement {
         <div class="topbar">
           <div class="bar-group">
             <span class="title">${escapeHtml(this._title)}</span>
-            <span class="stats" id="stats">${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links</span>
+            <span class="stats" id="stats">${c.floor} floors · ${c.area} areas · ${c.entity} entities · ${c.automation} automations · ${c.edges} links</span>
           </div>
           <div class="bar-group">
             <div class="floor-dropdown" id="floor-dropdown">
@@ -7642,14 +7726,12 @@ class EntityGraphFullscreen extends HTMLElement {
             <button class="pill ${this._junkFilter ? "active-filter" : "off"}" id="btn-junk" title="Hide secondary device entities that have no relationships other than their area">
               Hide Junk
             </button>
-            <button class="pill ${this._bundleSimilar ? "active-filter" : "off"}" id="btn-bundle" title="Bundle entities that share the exact same set of relationships into Nx circles">
-              Bundle
-            </button>
           </div>
           <div class="bar-group">
             <input class="search" id="search" type="text" placeholder="Search…" />
           </div>
           <div class="bar-group">
+            <button class="pill ${this._kindFilters.floor ? "" : "off"}" data-kind="floor"><span class="dot" style="background:${COLORS.floor.fill}"></span>Floors</button>
             <button class="pill ${this._kindFilters.area ? "" : "off"}" data-kind="area"><span class="dot" style="background:${COLORS.area.fill}"></span>Areas</button>
             <button class="pill ${this._kindFilters.entity ? "" : "off"}" data-kind="entity"><span class="dot" style="background:${COLORS.entity.fill}"></span>Entities</button>
             <button class="pill ${this._kindFilters.automation ? "" : "off"}" data-kind="automation"><span class="dot" style="background:${COLORS.automation.fill}"></span>Automations</button>
@@ -7664,6 +7746,7 @@ class EntityGraphFullscreen extends HTMLElement {
         </div>
         <svg class="canvas" id="svg"></svg>
         <div class="legend">
+          <span class="leg-item"><span class="dot" style="background:${COLORS.floor.fill}"></span>Floor</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.area.fill}"></span>Area</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.entity.fill}"></span>Entity</span>
           <span class="leg-item"><span class="dot" style="background:${COLORS.automation.fill}"></span>Automation</span>
@@ -7743,16 +7826,6 @@ class EntityGraphFullscreen extends HTMLElement {
             junkBtn.classList.toggle("off", !this._junkFilter);
             if (this._layoutStore) {
                 setPersistedJunkFilter(this._hass, this._layoutStore, this._junkFilter);
-            }
-            this._applyFiltersAndRemount();
-        });
-        const bundleBtn = root.getElementById("btn-bundle");
-        bundleBtn?.addEventListener("click", () => {
-            this._bundleSimilar = !this._bundleSimilar;
-            bundleBtn.classList.toggle("active-filter", this._bundleSimilar);
-            bundleBtn.classList.toggle("off", !this._bundleSimilar);
-            if (this._layoutStore) {
-                setPersistedBundleSimilar(this._hass, this._layoutStore, this._bundleSimilar);
             }
             this._applyFiltersAndRemount();
         });
@@ -7917,7 +7990,7 @@ class EntityGraphCard extends HTMLElement {
         }
         if (this._initialized && this._baseData) {
             const f = getPersistedFilters(this._layoutStore, this._filterDefaults());
-            const key = `${f.junkFilter}|${getFloorLayoutKey(f.floorFilters)}|${f.bundleSimilar}|${f.kindFilters.area},${f.kindFilters.entity},${f.kindFilters.automation}`;
+            const key = `${f.junkFilter}|${getFloorLayoutKey(f.floorFilters)}|${f.kindFilters.floor},${f.kindFilters.area},${f.kindFilters.entity},${f.kindFilters.automation}`;
             if (key !== this._lastFilterKey) {
                 this._renderFilteredMini(f);
             }
@@ -7936,9 +8009,6 @@ class EntityGraphCard extends HTMLElement {
         return {
             junkFilterDefault: typeof this._config.junk_filter_default === "boolean"
                 ? this._config.junk_filter_default
-                : true,
-            bundleSimilarDefault: typeof this._config.bundle_similar_default === "boolean"
-                ? this._config.bundle_similar_default
                 : true,
         };
     }
@@ -8024,7 +8094,6 @@ class EntityGraphCard extends HTMLElement {
           <div class="footer">
             <span class="counts" id="counts">Loading…</span>
             <span style="display:inline-flex;align-items:center;gap:6px">
-              <span class="filter-tag" id="bundle-tag">Bundled</span>
               <span class="filter-tag" id="junk-tag">Clean</span>
             </span>
           </div>
@@ -8043,12 +8112,10 @@ class EntityGraphCard extends HTMLElement {
         const floorFilters = normalizeFloorFilters(filters.floorFilters);
         const floorKey = getFloorLayoutKey(floorFilters);
         const kindFilters = filters.kindFilters;
-        const bundleSimilar = Boolean(filters.bundleSimilar);
-        this._lastFilterKey = `${filters.junkFilter}|${floorKey}|${bundleSimilar}|${kindFilters.area},${kindFilters.entity},${kindFilters.automation}`;
+        this._lastFilterKey = `${filters.junkFilter}|${floorKey}|${kindFilters.floor},${kindFilters.area},${kindFilters.entity},${kindFilters.automation}`;
         this._data = buildFilteredGraph(this._baseData, {
             junkFilter: filters.junkFilter,
             floorFilters,
-            bundleSimilar,
         });
         const floorTag = this.shadowRoot.getElementById("floor-tag");
         if (floorTag) {
@@ -8061,10 +8128,6 @@ class EntityGraphCard extends HTMLElement {
                 floorTag.classList.remove("show");
             }
         }
-        const bundleTag = this.shadowRoot.getElementById("bundle-tag");
-        if (bundleTag) {
-            bundleTag.classList.toggle("show", bundleSimilar);
-        }
         const junkTag = this.shadowRoot.getElementById("junk-tag");
         if (junkTag) {
             junkTag.classList.toggle("show", Boolean(filters.junkFilter));
@@ -8072,6 +8135,7 @@ class EntityGraphCard extends HTMLElement {
         const countsEl = this.shadowRoot.getElementById("counts");
         if (countsEl) {
             countsEl.innerHTML = `
+        <span class="c-item"><span class="dot" style="background:${COLORS.floor.fill}"></span>${this._data.counts.floor}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.area.fill}"></span>${this._data.counts.area}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.entity.fill}"></span>${this._data.counts.entity}</span>
         <span class="c-item"><span class="dot" style="background:${COLORS.automation.fill}"></span>${this._data.counts.automation}</span>

@@ -35,7 +35,6 @@ export class EntityGraphCardEditor extends HTMLElement {
     this._rendered = true;
     const titleVal = typeof this._config.title === "string" ? this._config.title : "";
     const junkDefault = this._config.junk_filter_default !== false;
-    const bundleDefault = this._config.bundle_similar_default !== false;
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -123,19 +122,11 @@ export class EntityGraphCardEditor extends HTMLElement {
           </span>
           <input id="ed-junk" class="toggle-input" type="checkbox"${junkDefault ? " checked" : ""} />
         </label>
-        <label class="toggle-row" for="ed-bundle">
-          <span class="toggle-text">
-            <span class="toggle-title">Bundle similar entities by default</span>
-            <span class="toggle-desc">Default state for grouping entities with identical relationships into packed circles.</span>
-          </span>
-          <input id="ed-bundle" class="toggle-input" type="checkbox"${bundleDefault ? " checked" : ""} />
-        </label>
       </div>
     `;
 
     const titleEl = this.shadowRoot.getElementById("ed-title") as HTMLInputElement | null;
     const junkEl = this.shadowRoot.getElementById("ed-junk") as HTMLInputElement | null;
-    const bundleEl = this.shadowRoot.getElementById("ed-bundle") as HTMLInputElement | null;
 
     titleEl?.addEventListener("input", () => {
       const val = titleEl.value.trim();
@@ -154,24 +145,15 @@ export class EntityGraphCardEditor extends HTMLElement {
         junk_filter_default: junkEl.checked,
       });
     });
-
-    bundleEl?.addEventListener("change", () => {
-      this._emitChange({
-        ...this._config,
-        bundle_similar_default: bundleEl.checked,
-      });
-    });
   }
 
   private _syncInputs(): void {
     if (!this.shadowRoot) return;
     const titleEl = this.shadowRoot.getElementById("ed-title") as HTMLInputElement | null;
     const junkEl = this.shadowRoot.getElementById("ed-junk") as HTMLInputElement | null;
-    const bundleEl = this.shadowRoot.getElementById("ed-bundle") as HTMLInputElement | null;
     const titleVal = typeof this._config.title === "string" ? this._config.title : "";
     if (titleEl && titleEl.value !== titleVal) titleEl.value = titleVal;
     if (junkEl) junkEl.checked = this._config.junk_filter_default !== false;
-    if (bundleEl) bundleEl.checked = this._config.bundle_similar_default !== false;
   }
 
   private _emitChange(nextConfig: EntityGraphCardConfig): void {

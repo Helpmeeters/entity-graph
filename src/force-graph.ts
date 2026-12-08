@@ -148,7 +148,9 @@ export function mountForceGraph({
     .data(edges)
     .join("line")
     .attr("stroke", (d) => EDGE_COLORS[d.rel] || "rgba(148,163,184,0.22)")
-    .attr("stroke-width", isFullscreen ? 1.15 : 0.9)
+    .attr("stroke-width", (d) =>
+      d.rel === "floor_area" ? (isFullscreen ? 2.0 : 1.5) : isFullscreen ? 1.15 : 0.9,
+    )
     .attr("stroke-dasharray", (d) =>
       d.rel === "automation_area" || d.rel === "group_member" ? "3,3" : null,
     );
@@ -170,7 +172,9 @@ export function mountForceGraph({
     })
     .attr("fill-opacity", (d) => (d.active ? 0.94 : 0.62))
     .attr("stroke", (d) => (COLORS[d.kind] || COLORS.entity).stroke)
-    .attr("stroke-width", (d) => (d.kind === "area" ? 1.8 : d.active ? 1.4 : 0.9))
+    .attr("stroke-width", (d) =>
+      d.kind === "floor" ? 2.4 : d.kind === "area" ? 1.8 : d.active ? 1.4 : 0.9,
+    )
     .attr("stroke-opacity", (d) => (d.active ? 0.9 : 0.45));
 
   // Icon-only node circles (or circle-packed member circles for bundled entity nodes)
@@ -225,6 +229,7 @@ export function mountForceGraph({
   const neighborMap = buildNeighborMap(nodes, edges);
 
   let activeFilters: KindFilters = {
+    floor: true,
     area: true,
     entity: true,
     automation: true,
@@ -270,9 +275,15 @@ export function mountForceGraph({
         const sid = getEndpointId(d.source);
         const tid = getEndpointId(d.target);
         if (hoveredId && isHighlightedEdge(hoveredId, sid, tid, hovAutos)) {
-          return isFullscreen ? 2.2 : 1.6;
+          return d.rel === "floor_area"
+            ? isFullscreen
+              ? 2.8
+              : 2.0
+            : isFullscreen
+              ? 2.2
+              : 1.6;
         }
-        return isFullscreen ? 1.15 : 0.9;
+        return d.rel === "floor_area" ? (isFullscreen ? 2.0 : 1.5) : isFullscreen ? 1.15 : 0.9;
       });
   }
 
@@ -302,6 +313,7 @@ export function mountForceGraph({
     return {
       ...c.member,
       connections: c.parentBundle.connections,
+      viaAutomationConnections: c.parentBundle.viaAutomationConnections,
       degree: c.parentBundle.degree,
     };
   }
@@ -342,34 +354,44 @@ export function mountForceGraph({
     });
   }
 
-  // Canonical (0, 0)-centered force simulation
+  // Canonical (0, 0)-centered force simulation with strong floor gravitational anchors
   const sim = forceSimulation<SimulationNode>(nodes)
     .force(
       "link",
       forceLink<SimulationNode, SimulationEdge>(edges)
         .id((d) => d.id)
-        .distance((d) => (d.rel === "area_member" ? 58 : 95))
-        .strength((d) => (d.rel === "area_member" ? 0.55 : 0.18)),
+        .distance((d) => (d.rel === "floor_area" ? 72 : d.rel === "area_member" ? 54 : 95))
+        .strength((d) => (d.rel === "floor_area" ? 0.92 : d.rel === "area_member" ? 0.55 : 0.18)),
     )
     .force(
       "charge",
       forceManyBody<SimulationNode>()
-        .strength((d) => (d.kind === "area" ? -220 : -75))
-        .distanceMax(420),
+        .strength((d) => (d.kind === "floor" ? -520 : d.kind === "area" ? -220 : -75))
+        .distanceMax(600),
     )
-    .force("x", forceX<SimulationNode>(0).strength(0.05))
-    .force("y", forceY<SimulationNode>(0).strength(0.05))
+    .force(
+      "x",
+      forceX<SimulationNode>(0).strength((d) =>
+        d.kind === "floor" ? 0.22 : d.kind === "area" ? 0.06 : 0.04,
+      ),
+    )
+    .force(
+      "y",
+      forceY<SimulationNode>(0).strength((d) =>
+        d.kind === "floor" ? 0.22 : d.kind === "area" ? 0.06 : 0.04,
+      ),
+    )
     .force(
       "collide",
       forceCollide<SimulationNode>()
-        .radius((d) => d.radius + 5)
+        .radius((d) => d.radius + (d.kind === "floor" ? 10 : 5))
         .iterations(2),
     );
 
   sim.stop();
 
   if (savedCount === 0) {
-    for (let i = 0; i < 95; i++) sim.tick();
+    for (let i = 0; i < 120; i++) sim.tick();
   } else if (newCount > 0) {
     sim.alpha(0.32);
     for (let i = 0; i < 45; i++) sim.tick();

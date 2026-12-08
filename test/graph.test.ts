@@ -9,13 +9,30 @@ import {
   buildFilteredGraph,
   buildNeighborMap,
   computeHighlightSets,
+  computeViaAutomationConnections,
   isHighlightedEdge,
   matchesNodeSearch,
   snapshotPositions,
 } from "../src/graph";
 import { ICONS } from "../src/icons";
 import { formatFloorLabel, getFloorLayoutKey, normalizeFloorFilters } from "../src/storage";
+import { buildTooltipHtml } from "../src/tooltip";
 import type { BaseGraphData, BaseGraphNode, EdgeRel, GraphEdge } from "../src/types";
+
+function makeFloor(id: string, name: string): BaseGraphNode {
+  return {
+    id: `floor:${id}`,
+    rawId: id,
+    kind: "floor",
+    name,
+    iconPath: ICONS.floor,
+    floorId: id,
+    floor: name,
+    radius: 22,
+    active: true,
+    isSecondaryJunk: false,
+  };
+}
 
 function makeArea(id: string, name: string, floor: string | null): BaseGraphNode {
   return {
@@ -203,21 +220,28 @@ describe("buildFilteredGraph", () => {
       ["Main"],
     );
 
-    const clean = buildFilteredGraph(base, { junkFilter: true, bundleSimilar: false });
+    const clean = buildFilteredGraph(base, { junkFilter: true });
     const cleanIds = new Set(clean.nodes.map((n) => n.id));
     assert.equal(cleanIds.has("light.kitchen"), true);
     assert.equal(cleanIds.has("sensor.kitchen_power"), false);
     assert.equal(cleanIds.has("sensor.kitchen_battery"), true);
     assert.equal(cleanIds.has("automation.low_batt"), true);
 
-    const unfiltered = buildFilteredGraph(base, { junkFilter: false, bundleSimilar: false });
-    const unfilteredIds = new Set(unfiltered.nodes.map((n) => n.id));
-    assert.equal(unfilteredIds.has("sensor.kitchen_power"), true);
+    // With junkFilter: false, sensor.kitchen_power is kept and bundled with light.kitchen (both only link to area:kitchen)
+    const unfiltered = buildFilteredGraph(base, { junkFilter: false });
+    const allMemberIds = new Set(
+      unfiltered.nodes.flatMap((n) => (n.isBundle && n.bundleMembers ? n.bundleMembers.map((m) => m.id) : [n.id])),
+    );
+    assert.equal(allMemberIds.has("sensor.kitchen_power"), true);
   });
 
-  it("supports single-floor and multi-floor filtering including connected automations and area-less entities", () => {
+  it("supports single-floor and multi-floor filtering including floor nodes, connected automations, and area-less entities", () => {
     const base = makeBaseData(
       [
+        makeFloor("main", "Main"),
+        makeFloor("upstairs", "Upstairs"),
+        makeFloor("basement", "Basement"),
+        makeFloor("attic", "Attic"),
         makeArea("kitchen", "Kitchen", "Main"),
         makeArea("bedroom", "Bedroom", "Upstairs"),
         makeArea("workshop", "Workshop", "Basement"),
@@ -229,6 +253,9 @@ describe("buildFilteredGraph", () => {
         makeAutomation("automation.workshop_auto", "Workshop Fan", { areaId: "workshop", areaName: "Workshop", floor: "Basement" }),
       ],
       [
+        { source: "area:kitchen", target: "floor:main", rel: "floor_area" },
+        { source: "area:bedroom", target: "floor:upstairs", rel: "floor_area" },
+        { source: "area:workshop", target: "floor:basement", rel: "floor_area" },
         { source: "light.kitchen", target: "area:kitchen", rel: "area_member" },
         { source: "light.bedroom", target: "area:bedroom", rel: "area_member" },
         { source: "light.workshop", target: "area:workshop", rel: "area_member" },
@@ -236,25 +263,40 @@ describe("buildFilteredGraph", () => {
         { source: "automation.bedtime", target: "input_boolean.night_mode", rel: "automation_entity" },
         { source: "automation.workshop_auto", target: "area:workshop", rel: "automation_area" },
       ],
-      ["Main", "Upstairs", "Basement"],
+      ["Main", "Upstairs", "Basement", "Attic"],
     );
 
+    // All floors: includes floors with attached areas, drops empty Attic floor
+    const all = buildFilteredGraph(base);
+    const allIds = new Set(all.nodes.map((n) => n.id));
+    assert.equal(allIds.has("floor:main"), true);
+    assert.equal(allIds.has("floor:upstairs"), true);
+    assert.equal(allIds.has("floor:basement"), true);
+    assert.equal(allIds.has("floor:attic"), false);
+    assert.equal(all.counts.floor, 3);
+
     // Single floor: Upstairs
-    const upstairs = buildFilteredGraph(base, { floorFilters: ["Upstairs"], bundleSimilar: false });
+    const upstairs = buildFilteredGraph(base, { floorFilters: ["Upstairs"] });
     const upIds = new Set(upstairs.nodes.map((n) => n.id));
+    assert.equal(upIds.has("floor:upstairs"), true);
+    assert.equal(upIds.has("floor:main"), false);
+    assert.equal(upIds.has("floor:basement"), false);
     assert.equal(upIds.has("area:bedroom"), true);
     assert.equal(upIds.has("light.bedroom"), true);
     assert.equal(upIds.has("automation.bedtime"), true);
     assert.equal(upIds.has("input_boolean.night_mode"), true);
     assert.equal(upIds.has("area:kitchen"), false);
     assert.equal(upIds.has("area:workshop"), false);
+    assert.equal(upstairs.counts.floor, 1);
 
     // Multi-floor: Main + Basement
     const multi = buildFilteredGraph(base, {
       floorFilters: ["Main", "Basement"],
-      bundleSimilar: false,
     });
     const multiIds = new Set(multi.nodes.map((n) => n.id));
+    assert.equal(multiIds.has("floor:main"), true);
+    assert.equal(multiIds.has("floor:basement"), true);
+    assert.equal(multiIds.has("floor:upstairs"), false);
     assert.equal(multiIds.has("area:kitchen"), true);
     assert.equal(multiIds.has("light.kitchen"), true);
     assert.equal(multiIds.has("area:workshop"), true);
@@ -263,9 +305,10 @@ describe("buildFilteredGraph", () => {
     assert.equal(multiIds.has("area:bedroom"), false);
     assert.equal(multiIds.has("automation.bedtime"), false);
     assert.equal(multiIds.has("input_boolean.night_mode"), false);
+    assert.equal(multi.counts.floor, 2);
   });
 
-  it("bundles entities sharing the exact same (target, rel) signature and keeps unique entities separate", () => {
+  it("always bundles entities sharing the exact same (target, rel) signature and keeps unique entities separate", () => {
     const base = makeBaseData(
       [
         makeArea("office", "Office", "Main"),
@@ -277,7 +320,7 @@ describe("buildFilteredGraph", () => {
         makeAutomation("automation.office_motion", "Office Motion Lights"),
       ],
       [
-        // Desk + Ceiling + Accent only connect to area:office -> should bundle as 3x lights
+        // Desk + Ceiling + Accent only connect to area:office -> should bundle
         { source: "light.desk", target: "area:office", rel: "area_member" },
         { source: "light.ceiling", target: "area:office", rel: "area_member" },
         { source: "light.accent", target: "area:office", rel: "area_member" },
@@ -290,7 +333,7 @@ describe("buildFilteredGraph", () => {
       ["Main"],
     );
 
-    const bundled = buildFilteredGraph(base, { bundleSimilar: true, junkFilter: false });
+    const bundled = buildFilteredGraph(base, { junkFilter: false });
     const bundles = bundled.nodes.filter((n) => n.isBundle);
     assert.equal(bundles.length, 1);
     const b = bundles[0];
@@ -329,7 +372,7 @@ describe("buildFilteredGraph", () => {
       ["Main"],
     );
 
-    const bundled = buildFilteredGraph(base, { bundleSimilar: true });
+    const bundled = buildFilteredGraph(base);
     const b = bundled.nodes.find((n) => n.isBundle);
     assert.ok(b);
     assert.equal(b.name, "2x lights");
@@ -349,8 +392,9 @@ describe("buildFilteredGraph", () => {
       ["Main"],
     );
 
-    const res = buildFilteredGraph(base, { bundleSimilar: false });
+    const res = buildFilteredGraph(base);
     assert.equal(res.nodes.some((n) => n.id === "area:empty"), false);
+    assert.equal(res.counts.floor, 0);
     assert.equal(res.counts.area, 1);
     assert.equal(res.counts.entity, 1);
     assert.equal(res.counts.edges, 1);
@@ -431,6 +475,78 @@ describe("2-hop automation highlighting", () => {
     assert.equal(res.hovNodes, null);
     assert.equal(res.hovAutos, null);
     assert.equal(isHighlightedEdge(null, "a", "b", null), false);
+  });
+
+  it("computes deduplicated Connections via Automation excluding direct connections and renders them in hover/select cards", () => {
+    const base = makeBaseData(
+      [
+        makeFloor("main", "Main"),
+        makeArea("living", "Living Room", "Main"),
+        makeArea("kitchen", "Kitchen", "Main"),
+        makeEntity("binary_sensor.motion", "Living Motion", { areaId: "living", areaName: "Living Room", floor: "Main" }),
+        makeEntity("light.kitchen_island", "Kitchen Island", { areaId: "kitchen", areaName: "Kitchen", floor: "Main" }),
+        makeAutomation("automation.motion_lights", "Motion Lights"),
+        makeAutomation("automation.night_lights", "Night Lights"),
+      ],
+      [
+        { source: "area:living", target: "floor:main", rel: "floor_area" },
+        { source: "area:kitchen", target: "floor:main", rel: "floor_area" },
+        { source: "binary_sensor.motion", target: "area:living", rel: "area_member" },
+        { source: "light.kitchen_island", target: "area:kitchen", rel: "area_member" },
+        { source: "automation.motion_lights", target: "binary_sensor.motion", rel: "automation_entity" },
+        { source: "automation.motion_lights", target: "light.kitchen_island", rel: "automation_entity" },
+        // Direct link to area:living also exists on automation.motion_lights -> must NOT duplicate area:living in viaAutomationConnections
+        { source: "automation.motion_lights", target: "area:living", rel: "automation_area" },
+        // Second automation also bridges motion -> kitchen_island
+        { source: "automation.night_lights", target: "binary_sensor.motion", rel: "automation_entity" },
+        { source: "automation.night_lights", target: "light.kitchen_island", rel: "automation_entity" },
+      ],
+      ["Main"],
+    );
+
+    const filtered = buildFilteredGraph(base);
+    const motionNode = filtered.nodes.find((n) => n.id === "binary_sensor.motion");
+    assert.ok(motionNode);
+
+    const directIds = new Set(motionNode.connections.map((c) => c.id));
+    assert.equal(directIds.has("area:living"), true);
+    assert.equal(directIds.has("automation.motion_lights"), true);
+    assert.equal(directIds.has("light.kitchen_island"), false);
+
+    assert.deepEqual(motionNode.viaAutomationConnections, [
+      {
+        id: "light.kitchen_island",
+        name: "Kitchen Island",
+        kind: "entity",
+        viaAutomations: ["Motion Lights", "Night Lights"],
+      },
+    ]);
+
+    // Also test direct helper
+    const nodeById = new Map(filtered.nodes.map((n) => [n.id, n]));
+    const neighborMap = buildNeighborMap(filtered.nodes, filtered.edges);
+    const viaDirect = computeViaAutomationConnections("binary_sensor.motion", nodeById, neighborMap);
+    assert.deepEqual(viaDirect, motionNode.viaAutomationConnections);
+
+    // Hover details card (non-interactive)
+    const hoverHtml = buildTooltipHtml(motionNode, 12, false);
+    assert.equal(hoverHtml.includes("Connections via Automation (1)"), true);
+    assert.equal(hoverHtml.includes("Kitchen Island"), true);
+    assert.equal(hoverHtml.includes("via Motion Lights, Night Lights"), true);
+    assert.equal(hoverHtml.includes('data-node-id="light.kitchen_island"'), false);
+
+    // Select details card (interactive clickable items)
+    const selectHtml = buildTooltipHtml(motionNode, 100, true);
+    assert.equal(selectHtml.includes("Connections via Automation (1)"), true);
+    assert.equal(selectHtml.includes('class="tt-conn tt-conn-btn" data-node-id="light.kitchen_island"'), true);
+
+    // Floor node tooltip rendering
+    const floorNode = filtered.nodes.find((n) => n.id === "floor:main");
+    assert.ok(floorNode);
+    const floorHtml = buildTooltipHtml(floorNode, 12, true);
+    assert.equal(floorHtml.includes("Main"), true);
+    assert.equal(floorHtml.includes(">Areas<"), true);
+    assert.equal(floorHtml.includes("Connections via Automation"), false);
   });
 });
 

@@ -2,6 +2,7 @@ import type { EdgeRel, NodeKind } from "./types";
 
 // Material Design 24x24 SVG path data for crisp 60fps vector icons inside SVG circles
 export const ICONS = {
+  floor: "M12,16L19.36,10.27L21,9L12,2L3,9L4.63,10.27M12,18.54L4.62,12.81L3,14.07L12,21.07L21,14.07L19.37,12.8L12,18.54Z",
   area: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
   automation: "M11,15H6L13,1V9H18L11,23V15Z",
   entity: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8Z",
@@ -63,6 +64,13 @@ export const COLORS: Record<
   NodeKind,
   { fill: string; stroke: string; active: string; badgeBg: string; badgeText: string }
 > = {
+  floor: {
+    fill: "#8b5cf6",
+    stroke: "#c4b5fd",
+    active: "#a78bfa",
+    badgeBg: "rgba(139,92,246,0.24)",
+    badgeText: "#c4b5fd",
+  },
   area: {
     fill: "#10b981",
     stroke: "#6ee7b7",
@@ -87,6 +95,7 @@ export const COLORS: Record<
 };
 
 export const EDGE_COLORS: Record<EdgeRel, string> = {
+  floor_area: "rgba(167, 139, 250, 0.42)",
   area_member: "rgba(148, 163, 184, 0.24)",
   automation_entity: "rgba(245, 158, 11, 0.34)",
   automation_area: "rgba(52, 211, 153, 0.34)",
@@ -95,6 +104,7 @@ export const EDGE_COLORS: Record<EdgeRel, string> = {
 };
 
 export const REL_LABELS: Record<EdgeRel, string> = {
+  floor_area: "on floor",
   area_member: "in area",
   automation_entity: "automation",
   automation_area: "targets area",

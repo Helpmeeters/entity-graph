@@ -1,6 +1,7 @@
 import { ICONS, REL_LABELS } from "./icons";
 import { normalizeFloorFilters } from "./storage";
 import type {
+  AutomationConnection,
   BaseGraphData,
   BaseGraphNode,
   EdgeRel,
@@ -15,9 +16,10 @@ import type {
 } from "./types";
 
 const KIND_ORDER: Record<NodeKind, number> = {
-  area: 0,
-  automation: 1,
-  entity: 2,
+  floor: 0,
+  area: 1,
+  automation: 2,
+  entity: 3,
 };
 
 export function hashString(str: string): string {
@@ -35,14 +37,13 @@ export function buildFilteredGraph(
     junkFilter = true,
     floorFilters = [],
     floorFilter = "All",
-    bundleSimilar = false,
   }: FilterOptions = {},
 ): FilteredGraphData {
   const { nodesMap, edges, floors } = baseData;
 
   const hasNonAreaRel = new Set<string>();
   for (const e of edges) {
-    if (e.rel !== "area_member") {
+    if (e.rel !== "area_member" && e.rel !== "floor_area") {
       hasNonAreaRel.add(e.source);
       hasNonAreaRel.add(e.target);
     }
@@ -66,6 +67,9 @@ export function buildFilteredGraph(
 
     for (const id of kept) {
       const n = nodesMap.get(id);
+      if (n && n.kind === "floor" && ((n.floor && activeFloorSet.has(n.floor)) || activeFloorSet.has(n.name))) {
+        floorKeep.add(id);
+      }
       if (n && n.kind === "area" && n.floor && activeFloorSet.has(n.floor)) {
         floorAreaIds.add(n.rawId);
         floorKeep.add(id);
@@ -116,94 +120,86 @@ export function buildFilteredGraph(
     }
   }
 
+  // Always bundle entities that share the exact same (target, rel) signature
   const workingNodesMap = new Map<string, BaseGraphNode>();
-  let workingEdges: GraphEdge[] = keptEdges;
-
-  if (bundleSimilar) {
-    const sigGroups = new Map<string, string[]>();
-    for (const id of kept) {
-      const conns = adj.get(id);
-      if (!conns || conns.length === 0) continue;
-      const base = nodesMap.get(id);
-      if (!base || base.kind !== "entity") continue;
-      const sig = conns
-        .map((c) => `${c.id}|${c.rel}`)
-        .sort()
-        .join(";");
-      const group = sigGroups.get(sig);
-      if (group) {
-        group.push(id);
-      } else {
-        sigGroups.set(sig, [id]);
-      }
+  const sigGroups = new Map<string, string[]>();
+  for (const id of kept) {
+    const conns = adj.get(id);
+    if (!conns || conns.length === 0) continue;
+    const base = nodesMap.get(id);
+    if (!base || base.kind !== "entity") continue;
+    const sig = conns
+      .map((c) => `${c.id}|${c.rel}`)
+      .sort()
+      .join(";");
+    const group = sigGroups.get(sig);
+    if (group) {
+      group.push(id);
+    } else {
+      sigGroups.set(sig, [id]);
     }
+  }
 
-    const bundledIds = new Set<string>();
-    const idRemap = new Map<string, string>();
-    for (const [sig, memberIds] of sigGroups.entries()) {
-      if (memberIds.length < 2) continue;
-      const members = memberIds
-        .map((mid) => nodesMap.get(mid)!)
-        .sort((a, b) => a.name.localeCompare(b.name));
-      const bundleId = `bundle:${hashString(sig)}`;
-      for (const mid of memberIds) {
-        bundledIds.add(mid);
-        idRemap.set(mid, bundleId);
-      }
-      const domains = [
-        ...new Set(members.map((m) => m.domain).filter((d): d is string => Boolean(d))),
-      ];
-      const areaNames = [
-        ...new Set(members.map((m) => m.areaName).filter((a): a is string => Boolean(a))),
-      ];
-      const labelType = domains.length === 1 ? `${domains[0].replace(/_/g, " ")}s` : "entities";
-      const activeCount = members.filter((m) => m.active).length;
-      const radius = Math.min(30, Math.round((14 + Math.sqrt(members.length) * 3.5) * 10) / 10);
-      workingNodesMap.set(bundleId, {
-        id: bundleId,
-        rawId: `${members.length} ${labelType}`,
-        kind: "entity",
-        domain: domains.length === 1 ? domains[0] : "bundle",
-        name: `${members.length}x ${labelType}`,
-        iconPath: ICONS.entity,
-        state: `${activeCount}/${members.length} active`,
-        areaId: members[0]?.areaId || null,
-        areaName: areaNames.length === 1 ? areaNames[0] : null,
-        floor: members[0]?.floor || null,
-        radius,
-        active: activeCount > 0,
-        isSecondaryJunk: false,
-        isBundle: true,
-        bundleCount: members.length,
-        bundleDomains: domains,
-        bundleMembers: members,
-      });
+  const bundledIds = new Set<string>();
+  const idRemap = new Map<string, string>();
+  for (const [sig, memberIds] of sigGroups.entries()) {
+    if (memberIds.length < 2) continue;
+    const members = memberIds
+      .map((mid) => nodesMap.get(mid)!)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const bundleId = `bundle:${hashString(sig)}`;
+    for (const mid of memberIds) {
+      bundledIds.add(mid);
+      idRemap.set(mid, bundleId);
     }
+    const domains = [
+      ...new Set(members.map((m) => m.domain).filter((d): d is string => Boolean(d))),
+    ];
+    const areaNames = [
+      ...new Set(members.map((m) => m.areaName).filter((a): a is string => Boolean(a))),
+    ];
+    const labelType = domains.length === 1 ? `${domains[0].replace(/_/g, " ")}s` : "entities";
+    const activeCount = members.filter((m) => m.active).length;
+    const radius = Math.min(30, Math.round((14 + Math.sqrt(members.length) * 3.5) * 10) / 10);
+    workingNodesMap.set(bundleId, {
+      id: bundleId,
+      rawId: `${members.length} ${labelType}`,
+      kind: "entity",
+      domain: domains.length === 1 ? domains[0] : "bundle",
+      name: `${members.length}x ${labelType}`,
+      iconPath: ICONS.entity,
+      state: `${activeCount}/${members.length} active`,
+      areaId: members[0]?.areaId || null,
+      areaName: areaNames.length === 1 ? areaNames[0] : null,
+      floor: members[0]?.floor || null,
+      radius,
+      active: activeCount > 0,
+      isSecondaryJunk: false,
+      isBundle: true,
+      bundleCount: members.length,
+      bundleDomains: domains,
+      bundleMembers: members,
+    });
+  }
 
-    for (const id of kept) {
-      if (!bundledIds.has(id)) {
-        const node = nodesMap.get(id);
-        if (node) workingNodesMap.set(id, node);
-      }
-    }
-
-    const dedupEdges = new Map<string, GraphEdge>();
-    for (const e of keptEdges) {
-      const s = idRemap.get(e.source) || e.source;
-      const t = idRemap.get(e.target) || e.target;
-      if (s === t) continue;
-      const key = s < t ? `${s}|${t}|${e.rel}` : `${t}|${s}|${e.rel}`;
-      if (!dedupEdges.has(key)) {
-        dedupEdges.set(key, { source: s, target: t, rel: e.rel });
-      }
-    }
-    workingEdges = [...dedupEdges.values()];
-  } else {
-    for (const id of kept) {
+  for (const id of kept) {
+    if (!bundledIds.has(id)) {
       const node = nodesMap.get(id);
       if (node) workingNodesMap.set(id, node);
     }
   }
+
+  const dedupEdges = new Map<string, GraphEdge>();
+  for (const e of keptEdges) {
+    const s = idRemap.get(e.source) || e.source;
+    const t = idRemap.get(e.target) || e.target;
+    if (s === t) continue;
+    const key = s < t ? `${s}|${t}|${e.rel}` : `${t}|${s}|${e.rel}`;
+    if (!dedupEdges.has(key)) {
+      dedupEdges.set(key, { source: s, target: t, rel: e.rel });
+    }
+  }
+  const workingEdges = [...dedupEdges.values()];
 
   const workingAdj = new Map<string, Array<{ id: string; rel: EdgeRel }>>();
   for (const e of workingEdges) {
@@ -239,7 +235,18 @@ export function buildFilteredGraph(
   }
 
   const finalEdges = workingEdges.filter((e) => finalIds.has(e.source) && finalIds.has(e.target));
+  const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
+  const finalNeighborMap = buildNeighborMap(finalNodes, finalEdges);
+  for (const node of finalNodes) {
+    node.viaAutomationConnections = computeViaAutomationConnections(
+      node.id,
+      finalNodeById,
+      finalNeighborMap,
+    );
+  }
+
   const counts = {
+    floor: finalNodes.filter((n) => n.kind === "floor").length,
     area: finalNodes.filter((n) => n.kind === "area").length,
     entity: finalNodes.filter((n) => n.kind === "entity").length,
     automation: finalNodes.filter((n) => n.kind === "automation").length,
@@ -294,6 +301,54 @@ export function computeHighlightSets(
     }
   }
   return { hovNodes, hovAutos };
+}
+
+export function computeViaAutomationConnections(
+  centerId: string,
+  nodeById: ReadonlyMap<string, Pick<BaseGraphNode, "id" | "name" | "kind">>,
+  neighborMap: ReadonlyMap<string, ReadonlySet<string>>,
+): AutomationConnection[] {
+  const direct = neighborMap.get(centerId);
+  if (!direct) return [];
+
+  const adjacentAutos: string[] = [];
+  for (const nid of direct) {
+    if (nid === centerId) continue;
+    const nb = nodeById.get(nid);
+    if (nb && nb.kind === "automation") {
+      adjacentAutos.push(nid);
+    }
+  }
+  if (adjacentAutos.length === 0) return [];
+
+  const viaMap = new Map<string, Set<string>>();
+  for (const autoId of adjacentAutos) {
+    const autoName = nodeById.get(autoId)?.name || autoId;
+    const autoNeighbors = neighborMap.get(autoId);
+    if (!autoNeighbors) continue;
+    for (const nid of autoNeighbors) {
+      if (nid === centerId || direct.has(nid)) continue;
+      let viaSet = viaMap.get(nid);
+      if (!viaSet) {
+        viaSet = new Set<string>();
+        viaMap.set(nid, viaSet);
+      }
+      viaSet.add(autoName);
+    }
+  }
+
+  const result: AutomationConnection[] = [];
+  for (const [id, viaSet] of viaMap.entries()) {
+    const other = nodeById.get(id);
+    result.push({
+      id,
+      name: other?.name || id,
+      kind: other?.kind || "entity",
+      viaAutomations: [...viaSet].sort((a, b) => a.localeCompare(b)),
+    });
+  }
+  result.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name));
+  return result;
 }
 
 export function isHighlightedEdge(

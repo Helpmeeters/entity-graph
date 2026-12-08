@@ -66,6 +66,10 @@ describe("fetchBaseGraphData", () => {
 
     const data = await fetchBaseGraphData(hass, true);
     assert.deepEqual(data.floors, ["Main Floor"]);
+    assert.equal(data.nodesMap.has("floor:f1"), true);
+    assert.equal(data.nodesMap.get("floor:f1")?.kind, "floor");
+    assert.equal(data.nodesMap.get("floor:f1")?.name, "Main Floor");
+    assert.equal((data.nodesMap.get("floor:f1")?.radius ?? 0) > (data.nodesMap.get("area:living")?.radius ?? 0), true);
     assert.equal(data.nodesMap.has("area:living"), true);
     assert.equal(data.nodesMap.get("area:living")?.floor, "Main Floor");
     assert.equal(data.nodesMap.get("light.living_lamp")?.areaId, "living");
@@ -76,6 +80,7 @@ describe("fetchBaseGraphData", () => {
     assert.equal(data.nodesMap.has("sensor.auto_diag"), true);
 
     const edgeKeys = new Set(data.edges.map((e) => `${e.source}->${e.target}:${e.rel}`));
+    assert.equal(edgeKeys.has("area:living->floor:f1:floor_area"), true);
     assert.equal(edgeKeys.has("light.living_lamp->area:living:area_member"), true);
     assert.equal(edgeKeys.has("automation.evening->light.living_lamp:automation_entity"), true);
     assert.equal(edgeKeys.has("automation.evening->area:living:automation_area"), true);

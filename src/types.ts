@@ -1,6 +1,7 @@
-export type NodeKind = "area" | "entity" | "automation";
+export type NodeKind = "floor" | "area" | "entity" | "automation";
 
 export type EdgeRel =
+  | "floor_area"
   | "area_member"
   | "automation_entity"
   | "automation_area"
@@ -43,6 +44,8 @@ export interface HassEntityEntry {
 export interface HassFloorEntry {
   floor_id: string;
   name?: string | null;
+  icon?: string | null;
+  level?: number | null;
 }
 
 export interface HassRelatedResult {
@@ -60,15 +63,14 @@ export interface EntityGraphCardConfig {
   type?: string;
   title?: string;
   junk_filter_default?: boolean;
-  bundle_similar_default?: boolean;
 }
 
 export interface FilterDefaults {
   junkFilterDefault?: boolean;
-  bundleSimilarDefault?: boolean;
 }
 
 export interface KindFilters {
+  floor: boolean;
   area: boolean;
   entity: boolean;
   automation: boolean;
@@ -84,7 +86,6 @@ export interface LayoutStore {
   junkFilter?: boolean;
   floorFilters?: string[];
   kindFilters: KindFilters;
-  bundleSimilar?: boolean;
   floors: Record<string, FloorLayoutEntry>;
 }
 
@@ -92,7 +93,6 @@ export interface PersistedFilters {
   junkFilter: boolean;
   floorFilters: string[];
   kindFilters: KindFilters;
-  bundleSimilar: boolean;
 }
 
 export interface BaseGraphNode {
@@ -133,9 +133,17 @@ export interface NodeConnection {
   relLabel: string;
 }
 
+export interface AutomationConnection {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  viaAutomations: string[];
+}
+
 export interface GraphNode extends BaseGraphNode {
   degree: number;
   connections: NodeConnection[];
+  viaAutomationConnections?: AutomationConnection[];
 }
 
 export interface GraphEdge {
@@ -168,6 +176,7 @@ export interface SimulationEdge {
 }
 
 export interface GraphCounts {
+  floor: number;
   area: number;
   entity: number;
   automation: number;
@@ -191,7 +200,6 @@ export interface FilterOptions {
   junkFilter?: boolean;
   floorFilters?: string[];
   floorFilter?: string;
-  bundleSimilar?: boolean;
 }
 
 export interface HighlightResult {
